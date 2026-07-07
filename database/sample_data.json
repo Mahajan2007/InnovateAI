@@ -1,0 +1,145 @@
+{
+  "categories": [
+    {
+      "id": "climatetech",
+      "name": "ClimateTech & Sustainability",
+      "description": "Solutions tackling carbon emissions, renewable energy grid optimization, water waste tracking, and eco-conservation.",
+      "iconName": "Leaf",
+      "createdAt": "_serverTimestamp"
+    },
+    {
+      "id": "healthtech",
+      "name": "HealthTech & BioMed",
+      "description": "Innovations in remote diabetic tracking, bio-analytics sync, neural feedback classifiers, and accessible medical tools.",
+      "iconName": "Activity",
+      "createdAt": "_serverTimestamp"
+    },
+    {
+      "id": "edtech",
+      "name": "EdTech & Accessibility",
+      "description": "Learning enhancers focusing on visual gaze adapters, personalized syllable parsers, and speech verification models.",
+      "iconName": "BookOpen",
+      "createdAt": "_serverTimestamp"
+    },
+    {
+      "id": "defi",
+      "name": "DeFi & Web3 Security",
+      "description": "Protocols auditing transaction mempools, Solidity AST security scoring, and smart contract anti-phishing safeguards.",
+      "iconName": "ShieldAlert",
+      "createdAt": "_serverTimestamp"
+    }
+  ],
+  "users": [
+    {
+      "id": "mock_user_alex",
+      "email": "alex.rivera@mit.edu",
+      "displayName": "Alex Rivera",
+      "photoURL": "https://api.dicebear.com/7.x/pixel-art/svg?seed=alex",
+      "role": "student",
+      "credits": 10,
+      "createdAt": "_serverTimestamp",
+      "updatedAt": "_serverTimestamp"
+    },
+    {
+      "id": "mock_user_sarah",
+      "email": "sarah.chen@greenstack.io",
+      "displayName": "Sarah Chen",
+      "photoURL": "https://api.dicebear.com/7.x/pixel-art/svg?seed=sarah",
+      "role": "startup",
+      "credits": 25,
+      "createdAt": "_serverTimestamp",
+      "updatedAt": "_serverTimestamp"
+    }
+  ],
+  "problems": [
+    {
+      "id": "mock_prob_aquashield",
+      "title": "AquaShield AI Sensor Mesh",
+      "problemStatement": "Small-scale coastal fisheries struggle to monitor water quality shifts and ocean micro-plastics, leading to ecosystem degradation and high-loss yield cycles.",
+      "category": "climatetech",
+      "targetAudience": "Coastal aquaculture managers and environmental monitoring agencies.",
+      "aiSolution": "Deploy edge-AI camera modules on buoys running quantized YOLOv8 models, transmitting plastic density analytics via LoRaWAN to a real-time monitoring dashboard.",
+      "techStack": ["Next.js", "FastAPI", "PyTorch", "InfluxDB (Time Series)", "Tailwind CSS"],
+      "keyFeatures": [
+        "Real-time waste density analytics dashboard",
+        "Edge device connectivity status monitor",
+        "Automated alerts via Webhook and SMS"
+      ],
+      "monetization": [
+        "Hardware-plus-Software bundle licensing",
+        "Premium API webhooks for commercial fisheries",
+        "Municipal environmental dashboard subscriptions"
+      ],
+      "milestones": [
+        { "id": "m1", "task": "Quantize YOLOv8 weights for low-power edge microcontrollers.", "phase": "Phase 1: Model Optimization" },
+        { "id": "m2", "task": "Establish local LoRaWAN transmission mesh networks.", "phase": "Phase 2: Edge Connectivity" },
+        { "id": "m3", "task": "Deploy Web dashboard with real-time alerting systems.", "phase": "Phase 3: Web Dashboard Setup" }
+      ],
+      "difficulty": "Moderate",
+      "sdgGoals": ["Goal 14: Life Below Water", "Goal 13: Climate Action"],
+      "currentSolutions": ["Manual grab-sampling once a month", "Satellite imagery with low spatial resolution"],
+      "viewsCount": 142,
+      "savesCount": 38,
+      "creatorId": "ai-mentor",
+      "createdAt": "_serverTimestamp"
+    },
+    {
+      "id": "mock_prob_sugasense",
+      "title": "SugaSense Predict CGM Predictor",
+      "problemStatement": "Type-2 diabetic patients lack real-time predictive analytics on glycemic index spikes, relying only on static retrospective measurements.",
+      "category": "healthtech",
+      "targetAudience": "Patients with Type-2 diabetes and endocrinology specialists.",
+      "aiSolution": "Analyze CGM (Continuous Glucose Monitor) streams using localized LSTM networks, forecasting blood sugar trends 3 hours in advance to recommend food intake adjustments.",
+      "techStack": ["React Native", "Python Serverless", "TensorFlow", "Firestore Database", "Tailwind CSS"],
+      "keyFeatures": [
+        "CGM sensor stream bluetooth syncing",
+        "Forward-facing glycemic forecast graphs",
+        "Automatic nutrition adjustment notifications"
+      ],
+      "monetization": [
+        "Premium monthly subscription for patient predictive graphs",
+        "Clinic-side portals for patient cohort tracking"
+      ],
+      "milestones": [
+        { "id": "m1", "task": "Train LSTM network on anonymized continuous bio-streams.", "phase": "Phase 1: Neural Training" },
+        { "id": "m2", "task": "Integrate Bluetooth Low Energy (BLE) sensor sync.", "phase": "Phase 2: App Hardware Sync" },
+        { "id": "m3", "task": "Build notification dispatch systems for hyper/hypo warnings.", "phase": "Phase 3: Dispatch Systems" }
+      ],
+      "difficulty": "Advanced",
+      "sdgGoals": ["Goal 3: Good Health & Well-being"],
+      "currentSolutions": ["Manual fingerprick checks", "Retrospective paper-log analysis"],
+      "viewsCount": 218,
+      "savesCount": 54,
+      "creatorId": "ai-mentor",
+      "createdAt": "_serverTimestamp"
+    }
+  ],
+  "savedProblems": [
+    {
+      "id": "mock_saved_alex_suga",
+      "userId": "mock_user_alex",
+      "problemId": "mock_prob_sugasense",
+      "notes": "Alex's notes: Planning to build this for the upcoming HealthHack 2026. Need to find BLE libraries.",
+      "status": "in-progress",
+      "savedAt": "_serverTimestamp"
+    }
+  ],
+  "searchHistory": [
+    {
+      "id": "mock_search_alex_1",
+      "userId": "mock_user_alex",
+      "query": "CGM sensor",
+      "industry": "healthtech",
+      "difficulty": "Advanced",
+      "searchedAt": "_serverTimestamp"
+    },
+    {
+      "id": "mock_search_sarah_1",
+      "userId": "mock_user_sarah",
+      "query": "water tracking",
+      "industry": "climatetech",
+      "difficulty": "Moderate",
+      "searchedAt": "_serverTimestamp"
+    }
+  ]
+}
