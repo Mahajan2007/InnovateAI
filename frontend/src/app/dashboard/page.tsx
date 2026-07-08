@@ -7,8 +7,7 @@ import WelcomeCard from "@/components/dashboard/WelcomeCard";
 import UserProfileCard from "@/components/dashboard/UserProfileCard";
 import ProblemCard, { ProblemBlueprintMock } from "@/components/dashboard/ProblemCard";
 import DomainCard from "@/components/dashboard/DomainCard";
-import AIMentorCard from "@/components/dashboard/AIMentorCard";
-import { Sparkles, Lightbulb, Code, Rocket, Star } from "@/components/Icons";
+import { Sparkles, Lightbulb, Code, Rocket, Star, Check } from "@/components/Icons";
 import { useAuth } from "@/context/AuthContext";
 import { useRouter } from "next/navigation";
 import { isConfigValid } from "@/firebase/firebase";
@@ -98,13 +97,13 @@ const DOMAINS = [
 ];
 
 export default function Dashboard() {
-  const { user, loading } = useAuth();
+  const { user, loading, refreshEmailVerification, resendVerificationEmail, isMockMode } = useAuth();
   const router = useRouter();
 
   // Redirect to login if unauthenticated
   useEffect(() => {
     if (!loading && !user) {
-      router.push("/login");
+      router.push(`/login?redirect=${encodeURIComponent(window.location.pathname)}`);
     }
   }, [user, loading, router]);
 
@@ -112,7 +111,48 @@ export default function Dashboard() {
   const [savedIds, setSavedIds] = useState<string[]>(["mock_prob_sugasense"]);
   const [activeCategory, setActiveCategory] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
-  const [activeTab, setActiveTab] = useState<"all" | "saved">("all");
+  const [activeTab, setActiveTab] = useState<"all" | "saved" | "gamification">("all");
+
+  // Gamification States
+  const [innovationPoints, setInnovationPoints] = useState(340);
+  const [selectedBadge, setSelectedBadge] = useState<{ id: string; name: string; desc: string; icon: string; earned: boolean } | null>(null);
+
+  const weeklyChallenges = [
+    { id: 1, text: "Invite 2 Collaborators", target: 2, current: 1, points: 50 },
+    { id: 2, text: "Brainstorm 3 custom blueprints", target: 3, current: 1, points: 75 },
+    { id: 3, text: "Evaluate SWOT Viability Index", target: 1, current: 0, points: 30 },
+  ];
+
+  const leaderboard = [
+    { rank: 1, name: "Elena Rostova", points: 650, role: "Researcher", level: 5, avatar: "https://api.dicebear.com/7.x/pixel-art/svg?seed=elena" },
+    { rank: 2, name: "Alex Rivera", points: 340, role: "Student (You)", level: 3, avatar: "https://api.dicebear.com/7.x/pixel-art/svg?seed=alex" },
+    { rank: 3, name: "Sarah Connor", points: 290, role: "Founder", level: 2, avatar: "https://api.dicebear.com/7.x/pixel-art/svg?seed=sarah" },
+    { rank: 4, name: "Marcus Aurelius", points: 180, role: "Developer", level: 1, avatar: "https://api.dicebear.com/7.x/pixel-art/svg?seed=marcus" },
+  ];
+  
+  // Verification states
+  const [verificationSent, setVerificationSent] = useState(false);
+  const [verifyingLoading, setVerifyingLoading] = useState(false);
+
+  const handleResendVerification = async () => {
+    try {
+      await resendVerificationEmail();
+      setVerificationSent(true);
+      setTimeout(() => setVerificationSent(false), 5000);
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const handleSimulateVerification = async () => {
+    setVerifyingLoading(true);
+    try {
+      await refreshEmailVerification();
+    } catch (err) {
+      console.error(err);
+    }
+    setVerifyingLoading(false);
+  };
   const [recentSearches, setRecentSearches] = useState<string[]>([
     "CGM sensor",
     "water tracking",
@@ -124,13 +164,41 @@ export default function Dashboard() {
   
   // Custom new blueprint generator modal state
   const [showGeneratorModal, setShowGeneratorModal] = useState(false);
+
+  // Upgraded Dashboard Custom States
+  const [goals, setGoals] = useState({
+    brainstorm: false,
+    team: false,
+    sprint: false,
+    advisor: false,
+  });
+  const [notifications, setNotifications] = useState([
+    { id: 1, text: "Venture compiled: HealthTech monitor prediction scored.", time: "10m ago", type: "success" },
+    { id: 2, text: "Welcome Rivera: Session initiated successfully.", time: "45m ago", type: "info" },
+    { id: 3, text: "API Check: Fallback logic operational.", time: "2h ago", type: "warning" },
+  ]);
+  const [activeProgressId, setActiveProgressId] = useState("mock_prob_aquashield");
+  const [progressPercent, setProgressPercent] = useState(60);
+  const [hoveredChartIdx, setHoveredChartIdx] = useState<number | null>(null);
+
+  const chartData = [
+    { day: "Mon", hours: 2, tasks: 1 },
+    { day: "Tue", hours: 5, tasks: 3 },
+    { day: "Wed", hours: 8, tasks: 4 },
+    { day: "Thu", hours: 4, tasks: 2 },
+    { day: "Fri", hours: 9, tasks: 6 },
+    { day: "Sat", hours: 3, tasks: 1 },
+    { day: "Sun", hours: 6, tasks: 3 },
+  ];
   const [generatorGoal, setGeneratorGoal] = useState("");
+  const [generatorTargetUsers, setGeneratorTargetUsers] = useState("");
+  const [generatorIndustry, setGeneratorIndustry] = useState("ClimateTech");
+  const [generatorSdgPreference, setGeneratorSdgPreference] = useState("");
   const [generatorSkills, setGeneratorSkills] = useState("");
   const [generatorLanguages, setGeneratorLanguages] = useState("");
   const [generatorTeamSize, setGeneratorTeamSize] = useState("1");
   const [generatorDuration, setGeneratorDuration] = useState("48 hours");
   const [generatorBudget, setGeneratorBudget] = useState("$0 (Free Tiers)");
-  const [generatorIndustry, setGeneratorIndustry] = useState("ClimateTech");
   const [generatorDifficulty, setGeneratorDifficulty] = useState("Moderate");
   const [generatorError, setGeneratorError] = useState("");
   const [generatingState, setGeneratingState] = useState<"idle" | "loading" | "complete">("idle");
@@ -225,6 +293,39 @@ export default function Dashboard() {
   const handleRefreshCredits = () => {
     if (localCredits !== null) {
       setLocalCredits(localCredits + 5);
+      setNotifications(prev => [
+        { id: Date.now(), text: "Credits topped up successfully (+5 credits).", time: "Just now", type: "success" },
+        ...prev
+      ]);
+    }
+  };
+
+  const handleToggleGoal = (key: "brainstorm" | "team" | "sprint" | "advisor") => {
+    const isCompleted = !goals[key];
+    setGoals(prev => ({ ...prev, [key]: isCompleted }));
+    
+    let reward = 10;
+    let name = "Brainstorm Idea";
+    if (key === "team") { reward = 15; name = "Build Team"; }
+    else if (key === "sprint") { reward = 15; name = "Plan Sprint"; }
+    else if (key === "advisor") { reward = 20; name = "Startup Advice"; }
+
+    const xpReward = reward * 5;
+
+    if (isCompleted) {
+      setLocalCredits(prev => (prev !== null ? prev + reward : reward));
+      setInnovationPoints(prev => prev + xpReward);
+      setNotifications(prev => [
+        { id: Date.now(), text: `Goal completed: "${name}" (+${reward} credits, +${xpReward} XP)!`, time: "Just now", type: "success" },
+        ...prev
+      ]);
+    } else {
+      setLocalCredits(prev => (prev !== null ? Math.max(0, prev - reward) : 0));
+      setInnovationPoints(prev => Math.max(0, prev - xpReward));
+      setNotifications(prev => [
+        { id: Date.now(), text: `Goal reset: "${name}".`, time: "Just now", type: "info" },
+        ...prev
+      ]);
     }
   };
 
@@ -257,6 +358,8 @@ export default function Dashboard() {
           duration: generatorDuration,
           budget: generatorBudget,
           domain: generatorIndustry,
+          targetUsers: generatorTargetUsers,
+          sdgPreference: generatorSdgPreference,
         }),
       });
 
@@ -324,6 +427,8 @@ export default function Dashboard() {
         savesCount: 0,
         creatorId: user?.id || "guest",
         createdAt: new Date().toISOString().split("T")[0],
+        innovationScore: newBlue.innovationScore || 85,
+        expectedImpact: newBlue.expectedImpact || "",
       };
 
       // Save custom blueprints to local storage so they work on details route page load!
@@ -345,6 +450,10 @@ export default function Dashboard() {
         viewsCount: 1,
         savesCount: 0,
         createdAt: new Date().toISOString().split("T")[0],
+        innovationScore: newBlue.innovationScore || 85,
+        expectedImpact: newBlue.expectedImpact || "",
+        researchGap: newBlue.researchGap || "",
+        proposedSolution: newBlue.proposedSolution || "",
       };
 
       setProblems(prev => [formattedFeedBlueprint, ...prev]);
@@ -367,6 +476,8 @@ export default function Dashboard() {
     setGeneratingState("idle");
     setNewlyCreatedBlueprint(null);
     setGeneratorGoal("");
+    setGeneratorTargetUsers("");
+    setGeneratorSdgPreference("");
     setGeneratorSkills("");
     setGeneratorLanguages("");
     setGeneratorTeamSize("1");
@@ -423,20 +534,206 @@ export default function Dashboard() {
     <div className="flex flex-col min-h-screen bg-zinc-50 dark:bg-zinc-950 text-zinc-900 dark:text-zinc-400 transition-colors duration-300">
       <Navbar />
 
-      <main className="flex-grow max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 w-full">
+      <main className="flex-grow max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 w-full space-y-8">
+        
+        {/* Email Verification Banner */}
+        {user && !user.emailVerified && (
+          <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-amber-800 dark:text-amber-400 text-xs font-semibold leading-relaxed flex flex-col sm:flex-row sm:items-center justify-between gap-4 animate-in slide-in-from-top-4 duration-300">
+            <div className="flex items-center gap-2">
+              <span className="text-lg">⚠️</span>
+              <div>
+                <p className="font-bold">Your email address is not verified.</p>
+                <p className="text-[10px] font-medium text-zinc-500 dark:text-zinc-400">Some features might be restricted until verified.</p>
+              </div>
+            </div>
+            <div className="flex gap-2">
+              {isMockMode ? (
+                <button
+                  type="button"
+                  onClick={handleSimulateVerification}
+                  disabled={verifyingLoading}
+                  className="px-3.5 py-1.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-bold text-[10px] transition-colors cursor-pointer"
+                >
+                  {verifyingLoading ? "Verifying..." : "💡 Simulate Verify"}
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleResendVerification}
+                    className="px-3.5 py-1.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-bold text-[10px] transition-colors cursor-pointer"
+                  >
+                    {verificationSent ? "Sent!" : "Resend Link"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSimulateVerification}
+                    className="px-3.5 py-1.5 rounded-xl border border-zinc-200 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-900 text-zinc-700 dark:text-zinc-305 font-bold text-[10px] transition-colors cursor-pointer"
+                  >
+                    I Verified Already
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Welcome Greeting Card */}
+        <WelcomeCard
+          displayName={displayUser.displayName}
+          savedCount={savedIds.length}
+          onGenerateClick={() => setShowGeneratorModal(true)}
+        />
+
+        {/* Quick Actions Panel */}
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          <button
+            onClick={() => setShowGeneratorModal(true)}
+            className="p-4 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/40 hover:border-violet-500/30 hover:bg-violet-500/5 transition-all text-left shadow-sm cursor-pointer flex flex-col justify-between h-28 group"
+          >
+            <div className="w-8 h-8 rounded-xl bg-violet-500/10 text-violet-600 dark:text-violet-400 flex items-center justify-center group-hover:scale-110 transition-transform">
+              <Sparkles size={16} />
+            </div>
+            <div>
+              <h4 className="text-xs font-bold text-zinc-900 dark:text-zinc-50">Brainstorm Idea</h4>
+              <p className="text-[10px] text-zinc-500 mt-0.5">Generate custom blueprint</p>
+            </div>
+          </button>
+
+          <button
+            onClick={() => router.push("/team-builder")}
+            className="p-4 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/40 hover:border-violet-500/30 hover:bg-violet-500/5 transition-all text-left shadow-sm cursor-pointer flex flex-col justify-between h-28 group"
+          >
+            <div className="w-8 h-8 rounded-xl bg-violet-500/10 text-violet-600 dark:text-violet-400 flex items-center justify-center group-hover:scale-110 transition-transform">
+              <Code size={16} />
+            </div>
+            <div>
+              <h4 className="text-xs font-bold text-zinc-900 dark:text-zinc-50">Build Team</h4>
+              <p className="text-[10px] text-zinc-500 mt-0.5">Configure role recommendations</p>
+            </div>
+          </button>
+
+          <button
+            onClick={() => router.push("/sprint-planner")}
+            className="p-4 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/40 hover:border-violet-500/30 hover:bg-violet-500/5 transition-all text-left shadow-sm cursor-pointer flex flex-col justify-between h-28 group"
+          >
+            <div className="w-8 h-8 rounded-xl bg-violet-500/10 text-violet-600 dark:text-violet-400 flex items-center justify-center group-hover:scale-110 transition-transform">
+              <Rocket size={16} />
+            </div>
+            <div>
+              <h4 className="text-xs font-bold text-zinc-900 dark:text-zinc-50">Plan Sprint</h4>
+              <p className="text-[10px] text-zinc-500 mt-0.5">Generate 6-week roadmaps</p>
+            </div>
+          </button>
+
+          <button
+            onClick={() => router.push("/startup-advisor")}
+            className="p-4 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/40 hover:border-violet-500/30 hover:bg-violet-500/5 transition-all text-left shadow-sm cursor-pointer flex flex-col justify-between h-28 group"
+          >
+            <div className="w-8 h-8 rounded-xl bg-violet-500/10 text-violet-600 dark:text-violet-400 flex items-center justify-center group-hover:scale-110 transition-transform">
+              <Lightbulb size={16} />
+            </div>
+            <div>
+              <h4 className="text-xs font-bold text-zinc-900 dark:text-zinc-50">Startup Advice</h4>
+              <p className="text-[10px] text-zinc-500 mt-0.5">SWOT analysis & viability index</p>
+            </div>
+          </button>
+        </div>
         
         {/* Main Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
           
-          {/* LEFT PANEL: Welcome, Searches, Domains, Blueprints list (Span 8) */}
+          {/* LEFT PANEL: Charts, Domains, Blueprints list (Span 8) */}
           <div className="lg:col-span-8 space-y-8">
-            
-            {/* Welcome Greeting */}
-            <WelcomeCard
-              displayName={displayUser.displayName}
-              savedCount={savedIds.length}
-              onGenerateClick={() => setShowGeneratorModal(true)}
-            />
+
+            {/* Responsive SVG Activity Chart */}
+            <div className="p-6 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/40 shadow-sm space-y-4">
+              <div className="flex justify-between items-center">
+                <div>
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-400 dark:text-zinc-500 font-mono">
+                    Sandbox Development Activity
+                  </h3>
+                  <p className="text-xs text-zinc-500 mt-0.5">Interactive tracker mapping hours coded & tasks resolved</p>
+                </div>
+                <div className="text-right">
+                  <span className="text-xs font-mono text-zinc-450 dark:text-zinc-400 font-bold">Total: 37 Hours</span>
+                </div>
+              </div>
+
+              {/* Responsive SVG container */}
+              <div className="relative w-full h-48 border border-zinc-100 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-950/20 rounded-xl overflow-visible p-2">
+                <svg className="w-full h-full" viewBox="0 0 500 150" preserveAspectRatio="none">
+                  {/* Grid Lines */}
+                  <line x1="0" y1="30" x2="500" y2="30" stroke="currentColor" strokeDasharray="3 3" className="text-zinc-200 dark:text-zinc-900" />
+                  <line x1="0" y1="75" x2="500" y2="75" stroke="currentColor" strokeDasharray="3 3" className="text-zinc-200 dark:text-zinc-900" />
+                  <line x1="0" y1="120" x2="500" y2="120" stroke="currentColor" strokeDasharray="3 3" className="text-zinc-200 dark:text-zinc-900" />
+
+                  {/* Gradient fill def */}
+                  <defs>
+                    <linearGradient id="area-grad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="rgb(139, 92, 246)" stopOpacity="0.25"/>
+                      <stop offset="100%" stopColor="rgb(139, 92, 246)" stopOpacity="0"/>
+                    </linearGradient>
+                  </defs>
+
+                  {/* Area polygon */}
+                  <polygon
+                    points="0,150 71.4,120 142.8,75 214.2,30 285.6,90 357,15 428.4,105 500,60 500,150"
+                    fill="url(#area-grad)"
+                  />
+
+                  {/* Line polyline */}
+                  <polyline
+                    fill="none"
+                    stroke="rgb(139, 92, 246)"
+                    strokeWidth="3.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    points="0,120 71.4,120 142.8,75 214.2,30 285.6,90 357,15 428.4,105 500,60"
+                  />
+
+                  {/* SVG interactive data circles */}
+                  {[
+                    { x: 71.4, y: 120 },  // Mon
+                    { x: 142.8, y: 75 },  // Tue
+                    { x: 214.2, y: 30 },  // Wed
+                    { x: 285.6, y: 90 },  // Thu
+                    { x: 357, y: 15 },    // Fri
+                    { x: 428.4, y: 105 }, // Sat
+                    { x: 500, y: 60 }     // Sun
+                  ].map((pt, idx) => (
+                    <circle
+                      key={idx}
+                      cx={pt.x}
+                      cy={pt.y}
+                      r={hoveredChartIdx === idx ? "6" : "4"}
+                      className="fill-violet-600 dark:fill-violet-400 stroke-white dark:stroke-zinc-900 cursor-pointer transition-all duration-200"
+                      strokeWidth="2.5"
+                      onMouseEnter={() => setHoveredChartIdx(idx)}
+                      onMouseLeave={() => setHoveredChartIdx(null)}
+                    />
+                  ))}
+                </svg>
+
+                {/* Day labels layout */}
+                <div className="flex justify-between items-center text-[10px] font-bold font-mono text-zinc-400 px-2 mt-2">
+                  {chartData.map((d, i) => (
+                    <span key={i} className={hoveredChartIdx === i ? "text-violet-500" : ""}>
+                      {d.day}
+                    </span>
+                  ))}
+                </div>
+
+                {/* Tooltip Overlay */}
+                {hoveredChartIdx !== null && (
+                  <div className="absolute top-4 left-1/2 -translate-x-1/2 px-3 py-1.5 rounded-lg bg-zinc-900 dark:bg-zinc-800 text-white text-[10px] font-bold shadow-lg border border-zinc-700/50 flex gap-3 animate-fade-in">
+                    <span>📅 {chartData[hoveredChartIdx].day}</span>
+                    <span>💻 {chartData[hoveredChartIdx].hours} hrs</span>
+                    <span>✅ {chartData[hoveredChartIdx].tasks} tasks</span>
+                  </div>
+                )}
+              </div>
+            </div>
 
             {/* Trending Domains selector */}
             <div className="space-y-3">
@@ -478,7 +775,7 @@ export default function Dashboard() {
                   placeholder="Search problem statements, tech stacks, or keywords..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="flex-grow px-4 py-3 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-zinc-800 dark:text-zinc-100 text-sm focus:ring-2 focus:ring-violet-500 outline-none transition-all shadow-sm"
+                  className="flex-grow px-4 py-3 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-zinc-805 dark:text-zinc-100 text-sm focus:ring-2 focus:ring-violet-500 outline-none transition-all shadow-sm font-medium"
                 />
                 {searchQuery && (
                   <button
@@ -504,7 +801,7 @@ export default function Dashboard() {
                   className={`py-2.5 px-4 text-sm font-bold border-b-2 transition-all cursor-pointer ${
                     activeTab === "all"
                       ? "border-violet-500 text-violet-600 dark:text-violet-400"
-                      : "border-transparent text-zinc-500 hover:text-zinc-700 dark:text-zinc-500 dark:hover:text-zinc-300"
+                      : "border-transparent text-zinc-500 hover:text-zinc-700 dark:text-zinc-550 dark:hover:text-zinc-300"
                   }`}
                 >
                   Recommended Blueprints
@@ -514,18 +811,178 @@ export default function Dashboard() {
                   className={`py-2.5 px-4 text-sm font-bold border-b-2 transition-all cursor-pointer flex items-center gap-1.5 ${
                     activeTab === "saved"
                       ? "border-violet-500 text-violet-600 dark:text-violet-400"
-                      : "border-transparent text-zinc-500 hover:text-zinc-700 dark:text-zinc-500 dark:hover:text-zinc-300"
+                      : "border-transparent text-zinc-500 hover:text-zinc-700 dark:text-zinc-550 dark:hover:text-zinc-300"
                   }`}
                 >
                   <Star size={14} className={activeTab === "saved" ? "fill-violet-500/10" : ""} />
                   Saved Library ({savedIds.length})
                 </button>
+                <button
+                  onClick={() => setActiveTab("gamification")}
+                  className={`py-2.5 px-4 text-sm font-bold border-b-2 transition-all cursor-pointer flex items-center gap-1.5 ${
+                    activeTab === "gamification"
+                      ? "border-violet-500 text-violet-600 dark:text-violet-400"
+                      : "border-transparent text-zinc-500 hover:text-zinc-700 dark:text-zinc-550 dark:hover:text-zinc-300"
+                  }`}
+                >
+                  🏆 Gamification Center
+                </button>
               </div>
             </div>
 
-            {/* Blueprints Grid */}
+            {/* Blueprints Grid / Gamification center */}
             <div>
-              {filteredProblems.length > 0 ? (
+              {activeTab === "gamification" ? (
+                <div className="space-y-6 animate-in fade-in duration-200 text-left">
+                  {/* XP & Level Progress Bar */}
+                  <div className="p-6 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/40 shadow-sm space-y-4">
+                    <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-3">
+                      <div className="space-y-1">
+                        <span className="text-[10px] uppercase font-extrabold text-zinc-400 dark:text-zinc-500 tracking-wider">XP Achievement Progress</span>
+                        <div className="flex items-center gap-2">
+                          <h4 className="text-lg font-black text-zinc-900 dark:text-zinc-100">
+                            Innovation Level {Math.floor(innovationPoints / 150) + 1}
+                          </h4>
+                          <span className="text-xs font-bold text-violet-600 dark:text-violet-400">
+                            ({innovationPoints} total XP points)
+                          </span>
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <span className="text-xs font-mono font-bold text-zinc-500">
+                          {innovationPoints % 150} / 150 XP to Next Level
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Progress slider bar */}
+                    <div className="w-full bg-zinc-100 dark:bg-zinc-950 rounded-full h-3 border border-zinc-200/45 dark:border-zinc-900/40 overflow-hidden">
+                      <div
+                        className="bg-gradient-to-r from-violet-600 to-indigo-600 h-3 rounded-full transition-all duration-500"
+                        style={{ width: `${((innovationPoints % 150) / 150) * 100}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Grid layout: Badges & Weekly Challenges */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    {/* Badges list */}
+                    <div className="p-5 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/40 shadow-sm space-y-4">
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-400 dark:text-zinc-500 font-mono">
+                        Innovation Badges Portfolio
+                      </h4>
+                      <p className="text-[10px] text-zinc-500">Click any badge to view achievement criteria.</p>
+
+                      <div className="grid grid-cols-3 gap-4">
+                        {[
+                          { id: "early_adopter", name: "Early Adopter", desc: "Joined InnovateAI early to pioneer sandbox tools.", icon: "🚀", earned: true },
+                          { id: "ai_architect", name: "AI Architect", desc: "Earned by generating 5+ custom AI blueprints.", icon: "🧠", earned: true },
+                          { id: "team_captain", name: "Team Captain", desc: "Earned by inviting 3+ team members to project files.", icon: "👥", earned: true },
+                          { id: "sprint_master", name: "Sprint Master", desc: "Earned by configuring an agile 6-week roadmap.", icon: "📅", earned: innovationPoints >= 400 },
+                          { id: "viability_guru", name: "Viability Guru", desc: "Earned by checking startup scores above 90%.", icon: "💎", earned: false },
+                          { id: "clean_sweep", name: "Clean Sweep", desc: "Complete all daily checklist goals inside dashboard.", icon: "🔥", earned: Object.values(goals).every(Boolean) },
+                        ].map((badge) => (
+                          <div
+                            key={badge.id}
+                            onClick={() => setSelectedBadge(badge)}
+                            className={`p-3 rounded-xl border flex flex-col items-center text-center cursor-pointer transition-all ${
+                              badge.earned
+                                ? "bg-violet-500/5 border-violet-500/20 hover:border-violet-500/40 hover:scale-105"
+                                : "bg-zinc-50/50 dark:bg-zinc-950/20 border-zinc-200 dark:border-zinc-900 opacity-60 hover:opacity-80"
+                            }`}
+                          >
+                            <span className="text-2xl mb-1.5">{badge.icon}</span>
+                            <span className="text-[9px] font-extrabold uppercase tracking-wide leading-tight line-clamp-1">
+                              {badge.name}
+                            </span>
+                            <span className={`text-[8px] font-bold mt-1 ${badge.earned ? "text-violet-600 dark:text-violet-400" : "text-zinc-400"}`}>
+                              {badge.earned ? "Earned" : "Locked"}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Weekly Challenges */}
+                    <div className="p-5 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/40 shadow-sm space-y-4">
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-400 dark:text-zinc-500 font-mono">
+                        Weekly Sprint Challenges
+                      </h4>
+                      <div className="space-y-3">
+                        {weeklyChallenges.map((ch) => (
+                          <div key={ch.id} className="p-3 rounded-xl border border-zinc-200 dark:border-zinc-800 space-y-2">
+                            <div className="flex justify-between items-center text-xs">
+                              <span className="font-bold text-zinc-855 dark:text-zinc-205">{ch.text}</span>
+                              <span className="text-[9px] font-bold font-mono px-2 py-0.5 rounded bg-violet-500/10 text-violet-600 dark:text-violet-400">
+                                +{ch.points} XP
+                              </span>
+                            </div>
+                            <div className="flex justify-between items-center text-[10px] text-zinc-450 dark:text-zinc-500 font-mono">
+                              <span>Progress: {ch.current}/{ch.target}</span>
+                              <span>{Math.min(100, Math.floor((ch.current / ch.target) * 100))}%</span>
+                            </div>
+                            <div className="w-full bg-zinc-100 dark:bg-zinc-950 rounded-full h-1.5 overflow-hidden">
+                              <div
+                                className="bg-violet-600 h-1.5 rounded-full"
+                                style={{ width: `${Math.min(100, (ch.current / ch.target) * 100)}%` }}
+                              />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Global Sandbox Leaderboard */}
+                  <div className="p-5 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/40 shadow-sm space-y-4">
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-400 dark:text-zinc-500 font-mono">
+                      Global Sandbox Leaderboard
+                    </h4>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs border-collapse font-semibold">
+                        <thead>
+                          <tr className="bg-zinc-50 dark:bg-zinc-950 border-b border-zinc-200 dark:border-zinc-800 text-zinc-500 uppercase font-mono tracking-wider font-extrabold text-[10px]">
+                            <th className="p-3">Rank</th>
+                            <th className="p-3">Innovator</th>
+                            <th className="p-3">System Role</th>
+                            <th className="p-3 text-center">Current Level</th>
+                            <th className="p-3 text-right">XP Points</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
+                          {leaderboard.map((item, idx) => (
+                            <tr
+                              key={idx}
+                              className={`hover:bg-zinc-50/50 dark:hover:bg-zinc-950/20 transition-colors ${
+                                item.name.includes("You") ? "bg-violet-500/5 text-violet-700 dark:text-violet-300" : ""
+                              }`}
+                            >
+                              <td className="p-3 font-mono font-bold">
+                                {item.rank === 1 ? "🥇" : item.rank === 2 ? "🥈" : item.rank === 3 ? "🥉" : `#${item.rank}`}
+                              </td>
+                              <td className="p-3">
+                                <div className="flex items-center gap-2">
+                                  <div className="w-6 h-6 rounded-lg bg-violet-650/10 text-violet-600 dark:text-violet-400 flex items-center justify-center font-bold text-[9px] font-mono">
+                                    {item.name.substring(0, 2).toUpperCase()}
+                                  </div>
+                                  <span>{item.name}</span>
+                                </div>
+                              </td>
+                              <td className="p-3 text-[10px] text-zinc-450 dark:text-zinc-500 font-bold uppercase tracking-wide">
+                                {item.role}
+                              </td>
+                              <td className="p-3 text-center font-mono font-bold">Level {item.level}</td>
+                              <td className="p-3 text-right font-mono font-bold text-violet-600 dark:text-violet-400">
+                                {item.name.includes("You") ? innovationPoints : item.points} pts
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+              ) : filteredProblems.length > 0 ? (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                   {filteredProblems.map((prob) => (
                     <ProblemCard
@@ -534,7 +991,6 @@ export default function Dashboard() {
                       isSaved={savedIds.includes(prob.id)}
                       onToggleSave={handleToggleSave}
                       onClickDetails={(bp) => {
-                        // Forward to the detailed dynamic route page
                         router.push(`/problems/${bp.id}`);
                       }}
                     />
@@ -555,14 +1011,151 @@ export default function Dashboard() {
 
           </div>
 
-          {/* RIGHT PANEL: User profile, AI Mentor, Searches (Span 4) */}
+          {/* RIGHT PANEL: Profile, Progress, Goals, Notifications, AI recommendations (Span 4) */}
           <div className="lg:col-span-4 space-y-6">
             
             {/* User Profile Card */}
             <UserProfileCard user={displayUser} onRefreshCredits={handleRefreshCredits} />
 
-            {/* AI Innovation Mentor chat assistant */}
-            <AIMentorCard />
+            {/* Active Project Progress Card & Completion Tracker */}
+            <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/40 p-5 shadow-sm space-y-4">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-400 dark:text-zinc-500 font-mono flex items-center gap-1.5">
+                <Rocket size={14} className="text-violet-500" />
+                Venture Roadmap Progress
+              </h3>
+
+              <div className="space-y-3">
+                <label className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 block">Select Active Project</label>
+                <select
+                  value={activeProgressId}
+                  onChange={(e) => setActiveProgressId(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 text-xs font-semibold cursor-pointer outline-none focus:ring-1 focus:ring-violet-500 text-zinc-800 dark:text-zinc-200"
+                >
+                  <option value="mock_prob_aquashield">AquaShield AI Sensor Mesh</option>
+                  <option value="mock_prob_sugasense">SugaSense CGM Predictor</option>
+                  <option value="mock_prob_lexilearn">LexiLearn Gaze Adapter</option>
+                </select>
+              </div>
+
+              {/* Progress Slider */}
+              <div className="space-y-2 pt-1">
+                <div className="flex justify-between items-center text-xs font-bold font-mono">
+                  <span className="text-zinc-500">Completion</span>
+                  <span className="text-violet-600 dark:text-violet-400">{progressPercent}%</span>
+                </div>
+                
+                <input
+                  type="range"
+                  min="0"
+                  max="100"
+                  step="20"
+                  value={progressPercent}
+                  onChange={(e) => {
+                    const newPerc = Number(e.target.value);
+                    setProgressPercent(newPerc);
+                    setNotifications(prev => [
+                      { id: Date.now(), text: `Updated progress for ${activeProgressId === 'mock_prob_aquashield' ? 'AquaShield' : 'SugaSense'} to ${newPerc}%.`, time: "Just now", type: "info" },
+                      ...prev
+                    ]);
+                  }}
+                  className="w-full h-1.5 bg-zinc-100 dark:bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-violet-600 focus:outline-none"
+                />
+                
+                <div className="flex justify-between text-[8px] font-bold text-zinc-400 font-mono px-0.5">
+                  <span>0%</span>
+                  <span>Setup</span>
+                  <span>MVP</span>
+                  <span>Beta</span>
+                  <span>Ready</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Daily Goals Checklist */}
+            <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/40 p-5 shadow-sm space-y-4">
+              <div className="flex justify-between items-center">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-400 dark:text-zinc-500 font-mono">
+                  Daily Tasks Checklist
+                </h3>
+                <span className="text-[10px] font-bold font-mono px-2 py-0.5 rounded bg-violet-500/10 text-violet-600 dark:text-violet-400">
+                  {Object.values(goals).filter(Boolean).length}/4 Done
+                </span>
+              </div>
+
+              <div className="space-y-3 pt-1">
+                {[
+                  { key: "brainstorm", label: "Brainstorm 1 Custom AI Blueprint", reward: 10 },
+                  { key: "team", label: "Recommend 1 Engineering Team", reward: 15 },
+                  { key: "sprint", label: "Schedule 1 Agile 6-Week Roadmap", reward: 15 },
+                  { key: "advisor", label: "Evaluate 1 Startup Viability Index", reward: 20 },
+                ].map((g) => (
+                  <div
+                    key={g.key}
+                    onClick={() => handleToggleGoal(g.key as "brainstorm" | "team" | "sprint" | "advisor")}
+                    className="flex items-center gap-3 cursor-pointer group"
+                  >
+                    <div className={`w-5 h-5 rounded-lg border flex items-center justify-center transition-all ${
+                      goals[g.key as keyof typeof goals]
+                        ? "bg-violet-600 border-violet-600 text-white"
+                        : "border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 group-hover:border-violet-500/50"
+                    }`}>
+                      {goals[g.key as keyof typeof goals] && <Check size={12} />}
+                    </div>
+                    <div className="flex-grow">
+                      <p className={`text-xs font-semibold leading-none ${
+                        goals[g.key as keyof typeof goals]
+                          ? "text-zinc-400 dark:text-zinc-500 line-through"
+                          : "text-zinc-700 dark:text-zinc-300"
+                      }`}>
+                        {g.label}
+                      </p>
+                      <span className="text-[9px] font-bold text-violet-500 mt-0.5 block">+{g.reward} energy credits</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Notifications Hub Panel */}
+            <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/40 p-5 shadow-sm space-y-4">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-400 dark:text-zinc-500 font-mono">
+                System Log Alerts
+              </h3>
+              
+              <div className="space-y-3 max-h-[170px] overflow-y-auto pr-1">
+                {notifications.map((n) => (
+                  <div key={n.id} className="text-[11px] leading-relaxed border-b border-zinc-100 dark:border-zinc-900/60 pb-2.5 last:border-b-0 last:pb-0">
+                    <div className="flex justify-between items-start gap-2">
+                      <span className={`font-semibold ${
+                        n.type === 'success'
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : n.type === 'warning'
+                          ? 'text-amber-600 dark:text-amber-400'
+                          : 'text-zinc-600 dark:text-zinc-400'
+                      }`}>
+                        {n.text}
+                      </span>
+                      <span className="text-[9px] text-zinc-450 dark:text-zinc-500 font-mono whitespace-nowrap">{n.time}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* AI Mentorship Recommendations */}
+            <div className="rounded-2xl border border-violet-500/10 bg-violet-500/5 p-5 shadow-sm space-y-3">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-violet-600 dark:text-violet-400 font-mono flex items-center gap-1.5">
+                <Sparkles size={12} className="animate-pulse" />
+                AI Strategy Recommendation
+              </h3>
+              <p className="text-[11px] text-zinc-650 dark:text-zinc-400 leading-relaxed font-semibold">
+                {activeCategory === "healthtech"
+                  ? "We recommend examining 'SugaSense predict CGM Predictor' to analyze LSTM network configurations and secure patient cohort database structures."
+                  : activeCategory === "climatetech"
+                  ? "We recommend examining 'AquaShield AI Sensor Mesh' to map LoRaWAN mesh network parameters and Scope 3 greenhouse accounting logs."
+                  : "Based on your active interest, launch the Startup Advisor on 'AquaShield AI' to calculate SaaS revenue splits and model GTM campaigns."}
+              </p>
+            </div>
 
             {/* Recent Searches Panel */}
             <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/40 p-5 shadow-sm space-y-4">
@@ -586,28 +1179,6 @@ export default function Dashboard() {
                   No recent searches.
                 </p>
               )}
-            </div>
-
-            {/* Platform Stats Card */}
-            <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-gradient-to-tr from-violet-600/5 to-indigo-600/5 p-5 shadow-sm space-y-4">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-violet-600 dark:text-violet-400 font-mono flex items-center gap-1.5">
-                <Sparkles size={12} />
-                Global Sandbox Feed
-              </h3>
-              <div className="space-y-3.5">
-                <div className="flex justify-between items-center text-xs font-semibold">
-                  <span className="text-zinc-500">Active blueprints</span>
-                  <span className="font-bold text-zinc-800 dark:text-zinc-100">1,248</span>
-                </div>
-                <div className="flex justify-between items-center text-xs font-semibold">
-                  <span className="text-zinc-500">Hackathon teams synced</span>
-                  <span className="font-bold text-zinc-800 dark:text-zinc-100">415</span>
-                </div>
-                <div className="flex justify-between items-center text-xs font-semibold">
-                  <span className="text-zinc-500">Total API operations</span>
-                  <span className="font-bold text-zinc-800 dark:text-zinc-100">34k</span>
-                </div>
-              </div>
             </div>
 
           </div>
@@ -733,7 +1304,7 @@ export default function Dashboard() {
          ========================================================================== */}
       {showGeneratorModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-zinc-950/80 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="relative w-full max-w-md rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-6 shadow-2xl space-y-5 animate-in zoom-in-95 duration-200">
+          <div className={`relative w-full ${generatingState === "complete" ? "max-w-2xl" : "max-w-md"} rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-6 shadow-2xl space-y-5 animate-in zoom-in-95 duration-200 transition-all`}>
             
             {/* Header */}
             <div className="flex items-center justify-between">
@@ -907,59 +1478,139 @@ export default function Dashboard() {
             )}
 
             {generatingState === "complete" && newlyCreatedBlueprint && (
-              <div className="space-y-5 animate-in zoom-in-95 duration-200 max-h-[65vh] overflow-y-auto pr-1">
-                <div className="text-center space-y-2">
-                  <span className="text-3xl">🚀</span>
-                  <h4 className="text-base font-bold text-zinc-900 dark:text-zinc-50">
+              <div className="space-y-6 animate-in zoom-in-95 duration-200 max-h-[70vh] overflow-y-auto pr-1.5">
+                
+                {/* Completion header card */}
+                <div className="text-center space-y-2 pb-4 border-b border-zinc-150 dark:border-zinc-800">
+                  <span className="text-4xl animate-bounce inline-block">🚀</span>
+                  <h4 className="text-lg font-extrabold tracking-tight text-zinc-900 dark:text-zinc-50">
                     Blueprint Successfully Synthesized!
                   </h4>
-                  <p className="text-xs text-zinc-500">
-                    Your AI Innovation Mentor has finalized your project architecture.
+                  <p className="text-xs text-zinc-500 max-w-md mx-auto leading-relaxed">
+                    Your AI Innovation Mentor has finalized your project architecture. Check the cards below.
                   </p>
                 </div>
 
-                {/* beautiful preview display card */}
-                <div className="p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950/40 text-left space-y-3.5">
-                  <div className="flex justify-between items-center">
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-violet-500/10 text-violet-600 dark:text-violet-400 border border-violet-500/20">
-                      {newlyCreatedBlueprint.categoryLabel}
-                    </span>
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20">
-                      {newlyCreatedBlueprint.difficulty}
-                    </span>
+                {/* CARDS DISPLAY CONTAINER */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  
+                  {/* Card 1: Overview & Innovation Score */}
+                  <div className="p-5 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-950/40 space-y-3.5 relative overflow-hidden md:col-span-2 text-left">
+                    <div className="absolute top-4 right-4 text-center">
+                      {/* Interactive Circular Innovation Score Gauge */}
+                      <div className="relative w-14 h-14 flex items-center justify-center bg-violet-500/10 rounded-full border border-violet-500/20 shadow-inner mx-auto">
+                        <span className="text-xs font-bold text-violet-600 dark:text-violet-400 font-mono">
+                          {newlyCreatedBlueprint.innovationScore || 85}%
+                        </span>
+                        <div className="absolute inset-0.5 rounded-full border-2 border-violet-500 border-t-transparent animate-spin duration-1000 opacity-20" />
+                      </div>
+                      <p className="text-[8px] font-bold text-zinc-400 uppercase tracking-widest mt-1 font-mono">Innovation</p>
+                    </div>
+
+                    <div className="space-y-1 max-w-[80%]">
+                      <div className="flex gap-2 items-center">
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-violet-500/10 text-violet-655 dark:text-violet-400 border border-violet-500/20">
+                          {newlyCreatedBlueprint.categoryLabel}
+                        </span>
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20">
+                          {newlyCreatedBlueprint.difficulty}
+                        </span>
+                      </div>
+                      <h5 className="text-base font-extrabold tracking-tight text-zinc-900 dark:text-zinc-50 pt-1 leading-snug">
+                        {newlyCreatedBlueprint.title}
+                      </h5>
+                    </div>
                   </div>
-                  <h5 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
-                    {newlyCreatedBlueprint.title}
-                  </h5>
-                  <div className="space-y-1">
-                    <h6 className="text-[10px] uppercase font-bold text-zinc-400">Problem Statement</h6>
-                    <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed font-medium line-clamp-3">
-                      {newlyCreatedBlueprint.problemStatement}
-                    </p>
+
+                  {/* Card 2: Real-world Problem & Target Users */}
+                  <div className="p-5 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-sm space-y-3 text-left">
+                    <h6 className="text-[10px] font-bold uppercase tracking-wider text-violet-600 dark:text-violet-400 flex items-center gap-1.5 font-mono">
+                      <span>🎯</span> Target & Problem
+                    </h6>
+                    <div className="space-y-2">
+                      <p className="text-xs font-semibold text-zinc-500 dark:text-zinc-400">
+                        <strong className="text-zinc-800 dark:text-zinc-200">Beneficiaries:</strong> {generatorTargetUsers || "Target Users"}
+                      </p>
+                      <p className="text-xs text-zinc-600 dark:text-zinc-450 leading-relaxed font-medium">
+                        {newlyCreatedBlueprint.problemStatement}
+                      </p>
+                    </div>
                   </div>
-                  <div className="space-y-1">
-                    <h6 className="text-[10px] uppercase font-bold text-zinc-400">Recommended Tech Stack</h6>
+
+                  {/* Card 3: Expected Impact & Aligned SDGs */}
+                  <div className="p-5 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-sm space-y-3 text-left">
+                    <h6 className="text-[10px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5 font-mono">
+                      <span>📈</span> Expected Impact
+                    </h6>
+                    <div className="space-y-3">
+                      <p className="text-xs text-zinc-650 dark:text-zinc-350 leading-relaxed font-semibold bg-emerald-500/5 dark:bg-emerald-500/10 p-2.5 rounded-xl border border-emerald-500/20 text-emerald-800 dark:text-emerald-400">
+                        {newlyCreatedBlueprint.expectedImpact || "Generates positive socio-environmental outcomes."}
+                      </p>
+                      {newlyCreatedBlueprint.sdgGoals && newlyCreatedBlueprint.sdgGoals.length > 0 && (
+                        <div className="space-y-1.5">
+                          <p className="text-[10px] font-bold text-zinc-400 uppercase font-mono">UN SDG Alignment:</p>
+                          <div className="flex flex-wrap gap-1">
+                            {newlyCreatedBlueprint.sdgGoals.map((sdg) => (
+                              <span key={sdg} className="px-2 py-0.5 bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 rounded text-[9px] font-bold border border-zinc-200/50 dark:border-zinc-700/50">
+                                {sdg}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Card 4: Existing Solutions vs. Research Gap */}
+                  <div className="p-5 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-sm space-y-3 md:col-span-2 text-left">
+                    <h6 className="text-[10px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400 flex items-center gap-1.5 font-mono">
+                      <span>🕵️</span> Competitive Context
+                    </h6>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div className="space-y-1.5">
+                        <p className="text-[10px] font-bold text-zinc-450 dark:text-zinc-550 uppercase font-mono">Legacy Workarounds:</p>
+                        <ul className="list-disc pl-4 space-y-1 text-xs text-zinc-600 dark:text-zinc-400 font-medium">
+                          {(newlyCreatedBlueprint.currentSolutions || []).map((sol, idx) => (
+                            <li key={idx} className="leading-relaxed">{sol}</li>
+                          ))}
+                        </ul>
+                      </div>
+                      <div className="p-3 bg-amber-500/5 dark:bg-amber-500/10 border border-amber-500/20 rounded-xl space-y-1">
+                        <p className="text-[10px] font-bold text-amber-600 dark:text-amber-450 uppercase font-mono">The Innovation Gap:</p>
+                        <p className="text-xs text-zinc-600 dark:text-zinc-350 leading-relaxed font-semibold">
+                          {newlyCreatedBlueprint.researchGap}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Card 5: Proposed Tech Implementation */}
+                  <div className="p-5 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-sm space-y-3.5 md:col-span-2 text-left">
+                    <h6 className="text-[10px] font-bold uppercase tracking-wider text-indigo-650 dark:text-indigo-400 flex items-center gap-1.5 font-mono">
+                      <span>🛠️</span> Proposed AI Tech Stack
+                    </h6>
                     <div className="flex flex-wrap gap-1.5">
                       {newlyCreatedBlueprint.techStack.map((tech) => (
-                        <span key={tech} className="px-2 py-0.5 bg-zinc-200 dark:bg-zinc-900 rounded text-[10px] font-mono text-zinc-600 dark:text-zinc-400">
+                        <span key={tech} className="px-2.5 py-1 bg-zinc-50 dark:bg-zinc-950/80 rounded-xl text-[10px] font-mono font-bold text-zinc-600 dark:text-zinc-450 border border-zinc-200 dark:border-zinc-800">
                           {tech}
                         </span>
                       ))}
                     </div>
                   </div>
+
                 </div>
 
-                <div className="flex gap-2">
+                {/* Modal footer actions */}
+                <div className="flex gap-2 pt-4 border-t border-zinc-150 dark:border-zinc-800">
                   <button
                     onClick={() => {
                       setSelectedBlueprint(newlyCreatedBlueprint);
                       handleCloseGenerator();
-                      // Redirect directly to the full page!
                       router.push(`/problems/${newlyCreatedBlueprint.id}`);
                     }}
-                    className="flex-grow py-3 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold transition-all cursor-pointer shadow text-center flex items-center justify-center gap-1.5"
+                    className="flex-grow py-3 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold transition-all cursor-pointer shadow shadow-violet-500/10 text-center flex items-center justify-center gap-1.5"
                   >
-                    <span>Open Full AI Roadmap</span>
+                    <span>Open Interactive AI Roadmap</span>
                     <Sparkles size={14} />
                   </button>
                   <button
@@ -972,6 +1623,39 @@ export default function Dashboard() {
               </div>
             )}
 
+          </div>
+        </div>
+      )}
+
+      {/* Gamification Badge details modal */}
+      {selectedBadge && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 max-w-sm w-full rounded-2xl p-6 space-y-4 shadow-xl text-center relative animate-in zoom-in-95 duration-200">
+            <button
+              onClick={() => setSelectedBadge(null)}
+              className="absolute top-4 right-4 text-zinc-400 hover:text-zinc-650 cursor-pointer"
+            >
+              <span className="text-lg">✕</span>
+            </button>
+
+            <div className="w-16 h-16 rounded-2xl bg-violet-500/10 text-violet-600 dark:text-violet-400 flex items-center justify-center text-4xl mx-auto shadow-inner">
+              {selectedBadge.icon}
+            </div>
+
+            <div className="space-y-1">
+              <h3 className="text-sm font-black uppercase text-zinc-900 dark:text-zinc-100">{selectedBadge.name} Badge</h3>
+              <p className="text-xs text-zinc-500 font-semibold leading-relaxed">
+                {selectedBadge.desc}
+              </p>
+            </div>
+
+            <div className={`py-1.5 px-3 rounded-lg text-[10px] font-extrabold uppercase inline-block border ${
+              selectedBadge.earned
+                ? "bg-violet-500/10 border-violet-500/20 text-violet-600 dark:text-violet-400"
+                : "bg-zinc-100 border-zinc-200 dark:border-zinc-850 text-zinc-500"
+            }`}>
+              {selectedBadge.earned ? "Achievement Completed!" : "Locked - Fulfill criteria to earn"}
+            </div>
           </div>
         </div>
       )}

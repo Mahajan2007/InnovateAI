@@ -7,8 +7,9 @@ import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { doc, getDoc } from "firebase/firestore";
 import { db, isConfigValid } from "@/firebase/firebase";
-import { Sparkles, Lightbulb, Code, Star, Brain } from "@/components/Icons";
+import { Sparkles, Lightbulb, Code, Star, Brain, Check } from "@/components/Icons";
 import { useAuth } from "@/context/AuthContext";
+import { ReferenceResource } from "@/types/db";
 
 interface ProblemBlueprintDetail {
   id: string;
@@ -32,6 +33,17 @@ interface ProblemBlueprintDetail {
   savesCount: number;
   creatorId: string;
   createdAt: string;
+  innovationScore?: number;
+  expectedImpact?: string;
+  srsFunctional?: string[];
+  srsNonFunctional?: string[];
+  authFlow?: string;
+  folderStructure?: string;
+  deploymentArch?: string;
+  testingStrategy?: string;
+  estimatedCost?: string;
+  futureEnhancements?: string[];
+  recommendations?: ReferenceResource[];
 }
 
 // Local search data fallback with full details
@@ -250,7 +262,7 @@ export default function ProblemDetails() {
   // Redirect if unauthenticated
   useEffect(() => {
     if (!authLoading && !user) {
-      router.push("/login");
+      router.push(`/login?redirect=${encodeURIComponent(window.location.pathname)}`);
     }
   }, [user, authLoading, router]);
 
@@ -263,10 +275,188 @@ export default function ProblemDetails() {
   const [showShareTooltip, setShowShareTooltip] = useState(false);
 
   // Active Details sub-tab
-  const [activeDetailsTab, setActiveDetailsTab] = useState("strategy");
+  const [activeDetailsTab, setActiveDetailsTab] = useState("srs");
 
-  const handleExportPDF = () => {
-    window.print();
+  // Exporter Routine
+  const exportBlueprint = (format: "pdf" | "word" | "markdown" | "json") => {
+    if (!problem) return;
+
+    if (format === "pdf") {
+      window.print();
+      return;
+    }
+
+    let fileContent = "";
+    let fileName = `${problem.title.toLowerCase().replace(/\s+/g, "_")}_blueprint`;
+    let mimeType = "";
+
+    if (format === "json") {
+      fileContent = JSON.stringify(problem, null, 2);
+      fileName += ".json";
+      mimeType = "application/json";
+    } else if (format === "markdown") {
+      fileContent = `# ${problem.title} Blueprint Report
+Domain: ${problem.categoryLabel}
+Complexity: ${problem.difficulty}
+Date: ${problem.createdAt}
+
+## Problem Statement
+${problem.problemStatement}
+
+## Target Audience
+${problem.targetAudience}
+
+## Tech Stack
+${(problem.techStack || []).join(", ")}
+
+## Key Features
+${(problem.keyFeatures || []).map((f, i) => `${i + 1}. ${f}`).join("\n")}
+
+## Recommended Database Schema Design
+${problem.databaseDesign || "Firestore schema collection indices"}
+
+## Recommended System Architecture
+${problem.systemArchitecture || "Client -> Next.js edge -> Database"}
+
+## Recommended Milestones
+${(problem.milestones || []).map((m) => `- [${m.phase}] ${m.task}`).join("\n")}
+`;
+      fileName += ".md";
+      mimeType = "text/markdown";
+    } else if (format === "word") {
+      fileContent = `<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'>
+<head><title>${problem.title}</title>
+<style>
+  body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; }
+  h1 { color: #8B5CF6; border-bottom: 2px solid #8B5CF6; padding-bottom: 8px; }
+  h2 { color: #4F46E5; margin-top: 24px; }
+  li { margin-bottom: 4px; }
+</style>
+</head>
+<body>
+<h1>${problem.title} Blueprint Report</h1>
+<p><strong>Domain:</strong> ${problem.categoryLabel}</p>
+<p><strong>Complexity:</strong> ${problem.difficulty}</p>
+<h2>Problem Statement</h2>
+<p>${problem.problemStatement}</p>
+<h2>Target Audience</h2>
+<p>${problem.targetAudience}</p>
+<h2>Tech Stack</h2>
+<p>${(problem.techStack || []).join(", ")}</p>
+<h2>Key Features</h2>
+<ul>
+  ${(problem.keyFeatures || []).map((f) => `<li>${f}</li>`).join("")}
+</ul>
+</body>
+</html>`;
+      fileName += ".doc";
+      mimeType = "application/msword";
+    }
+
+    const blob = new Blob([fileContent], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = fileName;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
+  // Team Collaboration States
+  const [collaborators, setCollaborators] = useState([
+    { email: "alex.rivera@mit.edu", role: "Admin", name: "Alex Rivera" },
+    { email: "elena.rostova@stanford.edu", role: "Editor", name: "Elena Rostova" },
+  ]);
+  const [newInviteEmail, setNewInviteEmail] = useState("");
+  const [newInviteRole, setNewInviteRole] = useState("Editor");
+
+  const [comments, setComments] = useState([
+    { id: 1, author: "Elena Rostova", text: "I think we should quantize the YOLO weights to fit edge microcontrollers.", date: "July 7, 2026 at 10:15 AM" },
+    { id: 2, author: "Alex Rivera", text: "Good call. Let's make sure the LoRaWAN packets fit in standard margins.", date: "July 7, 2026 at 2:30 PM" },
+  ]);
+  const [newCommentText, setNewCommentText] = useState("");
+
+  const [collabTasks, setCollabTasks] = useState([
+    { id: 1, title: "Setup repository skeleton", assignee: "alex.rivera@mit.edu", completed: true },
+    { id: 2, title: "Establish LoRaWAN test node link", assignee: "elena.rostova@stanford.edu", completed: false },
+    { id: 3, title: "Draft functional specifications report", assignee: "alex.rivera@mit.edu", completed: false },
+  ]);
+  const [newTaskTitle, setNewTaskTitle] = useState("");
+  const [newTaskAssignee, setNewTaskAssignee] = useState("alex.rivera@mit.edu");
+
+  const [collabNotes, setCollabNotes] = useState(
+    "Development Notes:\n- Primary cluster buoys will deploy near Boston coastal markers.\n- LoRa Gateway telemetry is indexed in InfluxDB."
+  );
+
+  const [activities, setActivities] = useState([
+    { text: "Alex Rivera invited Elena Rostova as Editor.", time: "July 7 at 10:00 AM" },
+    { text: "Elena Rostova commented on the blueprint.", time: "July 7 at 10:15 AM" },
+    { text: "Alex Rivera completed task: Setup repository skeleton.", time: "July 7 at 11:30 AM" },
+  ]);
+
+  const [shareScope, setShareScope] = useState("Private");
+
+  // Invite handler
+  const handleInviteCollaborator = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newInviteEmail.trim()) return;
+    const name = newInviteEmail.split("@")[0];
+    const cleanName = name.charAt(0).toUpperCase() + name.slice(1);
+    setCollaborators(prev => [...prev, { email: newInviteEmail.trim(), role: newInviteRole, name: cleanName }]);
+    setActivities(prev => [
+      { text: `Alex Rivera invited ${newInviteEmail} as ${newInviteRole}.`, time: "Just now" },
+      ...prev
+    ]);
+    setNewInviteEmail("");
+  };
+
+  // Comment handler
+  const handlePostComment = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newCommentText.trim()) return;
+    setComments(prev => [
+      ...prev,
+      { id: Date.now(), author: "Alex Rivera", text: newCommentText.trim(), date: "Just now" }
+    ]);
+    setActivities(prev => [
+      { text: `Alex Rivera commented: "${newCommentText.substring(0, 30)}..."`, time: "Just now" },
+      ...prev
+    ]);
+    setNewCommentText("");
+  };
+
+  // Task creation handler
+  const handleCreateCollabTask = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newTaskTitle.trim()) return;
+    setCollabTasks(prev => [
+      ...prev,
+      { id: Date.now(), title: newTaskTitle.trim(), assignee: newTaskAssignee, completed: false }
+    ]);
+    setActivities(prev => [
+      { text: `Alex Rivera created task: "${newTaskTitle.substring(0, 30)}..." for ${newTaskAssignee}`, time: "Just now" },
+      ...prev
+    ]);
+    setNewTaskTitle("");
+  };
+
+  // Task toggle handler
+  const handleToggleCollabTask = (taskId: number) => {
+    setCollabTasks(prev =>
+      prev.map(t => {
+        if (t.id === taskId) {
+          const nextCompleted = !t.completed;
+          setActivities(hist => [
+            { text: `Alex Rivera marked task "${t.title}" as ${nextCompleted ? "Completed" : "Incomplete"}.`, time: "Just now" },
+            ...hist
+          ]);
+          return { ...t, completed: nextCompleted };
+        }
+        return t;
+      })
+    );
   };
 
   // Show AI Solution automatically by default on page load
@@ -555,81 +745,106 @@ export default function ProblemDetails() {
 
                 {/* Tab buttons */}
                 <div className="flex border-b border-zinc-200 dark:border-zinc-800 pb-px gap-1.5 overflow-x-auto pr-1 select-none print:hidden">
-                  {["strategy", "architecture", "database", "apis", "business"].map((tab) => (
+                  {["srs", "architecture", "database", "apis", "timeline", "business", "testing", "resources", "collaboration"].map((tab) => (
                     <button
                       key={tab}
                       onClick={() => setActiveDetailsTab(tab)}
                       className={`py-2 px-3.5 text-xs font-bold border-b-2 transition-all cursor-pointer capitalize flex-shrink-0 ${
                         activeDetailsTab === tab
                           ? "border-violet-500 text-violet-600 dark:text-violet-400 font-extrabold"
-                          : "border-transparent text-zinc-400 hover:text-zinc-705 dark:hover:text-zinc-300"
+                          : "border-transparent text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-300"
                       }`}
                     >
-                      {tab === "strategy" ? "Strategy" : tab === "architecture" ? "Architecture" : tab === "database" ? "Database" : tab === "apis" ? "APIs" : "Timeline"}
+                      {tab === "srs" ? "SRS & Auth" : tab === "architecture" ? "Architecture" : tab === "database" ? "Database" : tab === "apis" ? "APIs" : tab === "timeline" ? "Roadmap" : tab === "business" ? "Business & Cost" : tab === "testing" ? "Testing & Future" : tab === "resources" ? "Resources" : "Collaboration"}
                     </button>
                   ))}
                 </div>
 
-                {/* TAB 1: STRATEGY */}
-                <div className={`${activeDetailsTab === "strategy" ? "block" : "hidden"} print:block space-y-4 print:break-avoid`}>
-                  <div className="space-y-1.5">
-                    <h4 className="text-xs font-bold text-zinc-400 dark:text-zinc-500 uppercase tracking-wider">AI Solution Strategy</h4>
-                    <p className="text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed font-medium">
-                      {problem.aiSolution}
-                    </p>
-                  </div>
-                  <div className="space-y-1.5 pt-2">
-                    <h4 className="text-xs font-bold text-zinc-400 dark:text-zinc-500 uppercase tracking-wider">Key Features Checklist</h4>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                      {problem.keyFeatures.map((feat) => (
-                        <div key={feat} className="flex gap-2 text-xs font-semibold text-zinc-600 dark:text-zinc-400 items-start">
-                          <span className="text-emerald-500">✔</span>
-                          <span>{feat}</span>
-                        </div>
-                      ))}
+                {/* TAB 1: SRS & AUTH */}
+                <div className={`${activeDetailsTab === "srs" ? "block" : "hidden"} print:block space-y-6 print:break-avoid`}>
+                  <div className="space-y-2">
+                    <h4 className="text-xs font-bold text-zinc-400 dark:text-zinc-500 uppercase tracking-wider">Software Requirement Specification (SRS)</h4>
+                    <div className="p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950/40 space-y-4">
+                      <div>
+                        <h5 className="text-[10px] font-bold text-zinc-800 dark:text-zinc-200 uppercase mb-1.5 font-mono">Functional Requirements</h5>
+                        <ul className="list-disc pl-5 text-xs text-zinc-600 dark:text-zinc-400 space-y-1">
+                          {(problem.srsFunctional || [
+                            "Real-time sensor/device telemetric integrations.",
+                            "Detailed status warning alert messages.",
+                            "Verification parameters checks logic."
+                          ]).map((req, idx) => (
+                            <li key={idx}>{req}</li>
+                          ))}
+                        </ul>
+                      </div>
+                      <div>
+                        <h5 className="text-[10px] font-bold text-zinc-800 dark:text-zinc-200 uppercase mb-1.5 font-mono">Non-Functional Requirements</h5>
+                        <ul className="list-disc pl-5 text-xs text-zinc-600 dark:text-zinc-400 space-y-1">
+                          {(problem.srsNonFunctional || [
+                            "Security: High encryption matching AES-256 constraints.",
+                            "Latency: API requests completed in under 500ms.",
+                            "Responsiveness: Works on mobile, tablet, and desktop views."
+                          ]).map((req, idx) => (
+                            <li key={idx}>{req}</li>
+                          ))}
+                        </ul>
+                      </div>
                     </div>
                   </div>
-                </div>
-
-                {/* TAB 2: ARCHITECTURE */}
-                <div className={`${activeDetailsTab === "architecture" ? "block" : "hidden"} print:block space-y-4 print:break-avoid`}>
-                  <div className="space-y-1.5">
-                    <h4 className="text-xs font-bold text-zinc-400 dark:text-zinc-500 uppercase tracking-wider">Recommended Tech Stack</h4>
-                    <div className="flex flex-wrap gap-2">
-                      {problem.techStack.map((tech) => (
-                        <span key={tech} className="px-2.5 py-1 bg-zinc-200 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg text-xs font-semibold font-mono text-zinc-600 dark:text-zinc-400">
-                          {tech}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                  <div className="space-y-1.5 pt-2">
-                    <h4 className="text-xs font-bold text-zinc-400 dark:text-zinc-500 uppercase tracking-wider">System Architecture Design</h4>
-                    <p className="text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed font-medium bg-zinc-50 dark:bg-zinc-950/40 p-4 rounded-xl border border-zinc-200/50 dark:border-zinc-800/50">
-                      {problem.systemArchitecture || 
-                       "Traces client actions from the Next.js frontend, routing via FastAPI serverless gateway endpoints to model instances (Gemini AI Studio integration). Implements robust Redis cache layers and server side Firestore document sync loops."}
+                  <div className="space-y-2 pt-2">
+                    <h4 className="text-xs font-bold text-zinc-400 dark:text-zinc-500 uppercase tracking-wider">Authentication Flow</h4>
+                    <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed font-semibold bg-zinc-50 dark:bg-zinc-950/40 p-4 rounded-xl border border-zinc-200/50 dark:border-zinc-800/50">
+                      {problem.authFlow || "User requests auth token via Firebase Credentials or Google Provider -> Client passes Token in Authorization Headers -> Server decrypts and validates token using Firebase Admin SDK -> Grants query access."}
                     </p>
                   </div>
                 </div>
 
-                {/* TAB 3: DATABASE */}
-                <div className={`${activeDetailsTab === "database" ? "block" : "hidden"} print:block space-y-4 print:break-avoid`}>
-                  <div className="space-y-1.5">
-                    <h4 className="text-xs font-bold text-zinc-400 dark:text-zinc-500 uppercase tracking-wider font-mono">Database Schema Design</h4>
-                    <p className="text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed font-medium bg-zinc-50 dark:bg-zinc-950/40 p-4 rounded-xl border border-zinc-200/50 dark:border-zinc-800/50 font-mono whitespace-pre-line">
-                      {problem.databaseDesign || 
-                       `// Recommended Firestore Collections & Indexes:
-                       1. users: { id: string, email: string, displayName: string, role: string, credits: number }
-                       2. problems: { id: string, title: string, problemStatement: string, category: string, difficulty: string, techStack: string[] }
-                       3. savedProblems: { id: string, userId: string, problemId: string, savedAt: timestamp, status: string }
-                       4. searchHistory: { id: string, userId: string, query: string, searchedAt: timestamp }`}
+                {/* TAB 2: ARCHITECTURE & DEPLOYMENT & FOLDERS */}
+                <div className={`${activeDetailsTab === "architecture" ? "block" : "hidden"} print:block space-y-6 print:break-avoid`}>
+                  <div className="space-y-2">
+                    <h4 className="text-xs font-bold text-zinc-400 dark:text-zinc-500 uppercase tracking-wider">System Architecture</h4>
+                    <p className="text-xs text-zinc-650 dark:text-zinc-400 leading-relaxed font-semibold bg-zinc-50 dark:bg-zinc-950/40 p-4 rounded-xl border border-zinc-200/50 dark:border-zinc-800/50">
+                      {problem.systemArchitecture || "Client Frontend -> Next.js Serverless Routes -> Database Update Logs -> ML inference -> UI update feedback loop."}
                     </p>
+                  </div>
+                  <div className="space-y-2 pt-2">
+                    <h4 className="text-xs font-bold text-zinc-400 dark:text-zinc-500 uppercase tracking-wider">Deployment Architecture</h4>
+                    <p className="text-xs text-zinc-650 dark:text-zinc-400 leading-relaxed font-semibold bg-zinc-50 dark:bg-zinc-950/40 p-4 rounded-xl border border-zinc-200/50 dark:border-zinc-800/50">
+                      {problem.deploymentArch || "Host next.js frontend on Vercel Node servers. Host Python FastAPI microservices on AWS ECS or GCP Cloud Run, scaling container sizes dynamically."}
+                    </p>
+                  </div>
+                  <div className="space-y-2 pt-2">
+                    <h4 className="text-xs font-bold text-zinc-400 dark:text-zinc-500 uppercase tracking-wider">Project Folder Structure</h4>
+                    <pre className="p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 text-xs font-mono overflow-x-auto text-zinc-600 dark:text-zinc-400 whitespace-pre">
+                      {problem.folderStructure || `├── src/
+│   ├── app/
+│   ├── components/
+│   └── lib/`}
+                    </pre>
+                  </div>
+                </div>
+
+                {/* TAB 3: DATABASE & ER DIAGRAM */}
+                <div className={`${activeDetailsTab === "database" ? "block" : "hidden"} print:block space-y-6 print:break-avoid`}>
+                  <div className="space-y-2">
+                    <h4 className="text-xs font-bold text-zinc-400 dark:text-zinc-500 uppercase tracking-wider">Database Schema Design</h4>
+                    <pre className="p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 text-xs font-mono overflow-x-auto text-zinc-600 dark:text-zinc-400 whitespace-pre-wrap leading-relaxed">
+                      {problem.databaseDesign || `users: { id: string, email: string, name: string, role: string, credits: number }`}
+                    </pre>
+                  </div>
+                  <div className="space-y-2 pt-2">
+                    <h4 className="text-xs font-bold text-zinc-400 dark:text-zinc-500 uppercase tracking-wider">Entity Relationship (ER) Diagram</h4>
+                    <pre className="p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 text-xs font-mono overflow-x-auto text-zinc-600 dark:text-zinc-400 whitespace-pre leading-relaxed">
+                      {`[User] (1) ─── has ─── (N) [Saved Blueprints] (N) ─── refs ─── (1) [Blueprints]
+   │
+   └───────── (N) [Session Logs]`}
+                    </pre>
                   </div>
                 </div>
 
                 {/* TAB 4: APIS */}
                 <div className={`${activeDetailsTab === "apis" ? "block" : "hidden"} print:block space-y-4 print:break-avoid`}>
-                  <div className="space-y-1.5">
+                  <div className="space-y-2">
                     <h4 className="text-xs font-bold text-zinc-400 dark:text-zinc-500 uppercase tracking-wider font-mono">REST API Endpoints Specifications</h4>
                     <div className="overflow-x-auto border border-zinc-200 dark:border-zinc-800 rounded-xl">
                       <table className="w-full text-xs text-left">
@@ -658,18 +873,11 @@ export default function ProblemDetails() {
                               </tr>
                             ))
                           ) : (
-                            <>
-                              <tr className="hover:bg-zinc-50/50 dark:hover:bg-zinc-900/20">
-                                <td className="px-4 py-2.5 font-bold"><span className="px-1.5 py-0.5 rounded text-[10px] bg-emerald-500/10 text-emerald-600">POST</span></td>
-                                <td className="px-4 py-2.5 font-mono text-violet-600 dark:text-violet-400">/api/blueprint/generate</td>
-                                <td className="px-4 py-2.5 text-zinc-500">Collects user goal and outputs model generated structural roadmap JSON.</td>
-                              </tr>
-                              <tr className="hover:bg-zinc-50/50 dark:hover:bg-zinc-900/20">
-                                <td className="px-4 py-2.5 font-bold"><span className="px-1.5 py-0.5 rounded text-[10px] bg-blue-500/10 text-blue-600">GET</span></td>
-                                <td className="px-4 py-2.5 font-mono text-violet-600 dark:text-violet-400">/api/blueprints/category</td>
-                                <td className="px-4 py-2.5 text-zinc-500">Queries database problems collection by active industry categories.</td>
-                              </tr>
-                            </>
+                            <tr className="hover:bg-zinc-50/50 dark:hover:bg-zinc-900/20">
+                              <td className="px-4 py-2.5 font-bold"><span className="px-1.5 py-0.5 rounded text-[10px] bg-blue-500/10 text-blue-600">GET</span></td>
+                              <td className="px-4 py-2.5 font-mono text-violet-600 dark:text-violet-400">/api/telemetry/sync</td>
+                              <td className="px-4 py-2.5 text-zinc-500">Fetch telemetry updates feed parameters.</td>
+                            </tr>
                           )}
                         </tbody>
                       </table>
@@ -677,13 +885,13 @@ export default function ProblemDetails() {
                   </div>
                 </div>
 
-                {/* TAB 5: BUSINESS & TIMELINE */}
-                <div className={`${activeDetailsTab === "business" ? "block" : "hidden"} print:block space-y-4 print:break-avoid`}>
+                {/* TAB 5: ROADMAP */}
+                <div className={`${activeDetailsTab === "timeline" ? "block" : "hidden"} print:block space-y-4 print:break-avoid`}>
                   <div className="space-y-3">
-                    <h4 className="text-xs font-bold text-zinc-400 dark:text-zinc-500 uppercase tracking-wider">Sprint Development Milestones</h4>
+                    <h4 className="text-xs font-bold text-zinc-400 dark:text-zinc-500 tracking-wider uppercase">Sprint Development Milestones</h4>
                     <div className="space-y-3.5">
                       {problem.milestones.map((milestone, idx) => (
-                        <div key={milestone.id} className="flex gap-3 items-start text-xs font-semibold text-zinc-600 dark:text-zinc-400">
+                        <div key={milestone.id || idx} className="flex gap-3 items-start text-xs font-semibold text-zinc-600 dark:text-zinc-400">
                           <span className="w-5 h-5 rounded-full bg-violet-100 dark:bg-violet-950 text-violet-600 dark:text-violet-400 flex items-center justify-center font-bold font-mono flex-shrink-0">
                             {idx + 1}
                           </span>
@@ -695,13 +903,393 @@ export default function ProblemDetails() {
                       ))}
                     </div>
                   </div>
-                  <div className="space-y-1.5 pt-2.5">
+                </div>
+
+                {/* TAB 6: BUSINESS & COST */}
+                <div className={`${activeDetailsTab === "business" ? "block" : "hidden"} print:block space-y-4 print:break-avoid`}>
+                  <div className="space-y-2">
                     <h4 className="text-xs font-bold text-zinc-400 dark:text-zinc-500 uppercase tracking-wider">Monetization & Market Potential</h4>
                     <ul className="list-disc pl-5 text-xs font-semibold text-zinc-600 dark:text-zinc-400 space-y-1">
-                      {problem.monetization.map((m) => (
-                        <li key={m} className="leading-relaxed">{m}</li>
+                      {problem.monetization.map((m, idx) => (
+                        <li key={idx} className="leading-relaxed">{m}</li>
                       ))}
                     </ul>
+                  </div>
+                  <div className="space-y-2 pt-2">
+                    <h4 className="text-xs font-bold text-zinc-400 dark:text-zinc-500 uppercase tracking-wider">Estimated MVP Monthly Operating Cost</h4>
+                    <pre className="p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 text-xs font-mono text-zinc-650 dark:text-zinc-400 whitespace-pre-wrap leading-relaxed">
+                      {problem.estimatedCost || `- Frontend hosting (Vercel): $0 (hobby)\n- Database storage (Firestore): $0 (under free tiers)\n- AI models (Gemini API): ~$10/mo`}
+                    </pre>
+                  </div>
+                </div>
+
+                {/* TAB 7: TESTING & FUTURE */}
+                <div className={`${activeDetailsTab === "testing" ? "block" : "hidden"} print:block space-y-4 print:break-avoid`}>
+                  <div className="space-y-2">
+                    <h4 className="text-xs font-bold text-zinc-400 dark:text-zinc-500 uppercase tracking-wider">Testing Strategy</h4>
+                    <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed font-semibold bg-zinc-50 dark:bg-zinc-950/40 p-4 rounded-xl border border-zinc-200/50 dark:border-zinc-800/50">
+                      {problem.testingStrategy || "Unit tests for helper routines, validation mocks for microservices, and Playwright automated scripts verifying onboarding flows."}
+                    </p>
+                  </div>
+                  <div className="space-y-2 pt-2">
+                    <h4 className="text-xs font-bold text-zinc-400 dark:text-zinc-500 uppercase tracking-wider">Future Enhancements Post-MVP</h4>
+                    <ul className="list-disc pl-5 text-xs font-semibold text-zinc-600 dark:text-zinc-400 space-y-1">
+                      {(problem.futureEnhancements || [
+                        "Integrate real-time notification hubs.",
+                        "Offline database caching sync strategies.",
+                        "Mobile iOS & Android dashboard builds."
+                      ]).map((item, idx) => (
+                        <li key={idx} className="leading-relaxed">{item}</li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+
+                {/* TAB 8: RESOURCES & REFERENCE DATA */}
+                <div className={`${activeDetailsTab === "resources" ? "block" : "hidden"} print:block space-y-6 print:break-avoid animate-in fade-in duration-200`}>
+                  <div className="space-y-4">
+                    <div className="border-b border-zinc-200 dark:border-zinc-800 pb-3">
+                      <h4 className="text-sm font-extrabold text-zinc-900 dark:text-zinc-50">Recommended Project Datasets & References</h4>
+                      <p className="text-xs text-zinc-500 mt-1">
+                        These curated repositories, open government registers, specifications, and research resources are hand-selected to fit the scope of this blueprint.
+                      </p>
+                    </div>
+                    
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      {(problem.recommendations || [
+                        {
+                          title: "Google Gemini API Documentation & SDK",
+                          type: "API",
+                          link: "https://ai.google.dev/gemini-api/docs",
+                          fitExplanation: "Integrates the core AI model for custom blueprint synthesis."
+                        },
+                        {
+                          title: "World Bank Open Development Indicators",
+                          type: "Public Dataset",
+                          link: "https://datacatalog.worldbank.org/search/dataset/0037712",
+                          fitExplanation: "Provides macro-economic and educational datasets to evaluate socioeconomic parameters."
+                        },
+                        {
+                          title: "Data.gov Municipal Utility Registers",
+                          type: "Government Open Data",
+                          link: "https://www.data.gov/",
+                          fitExplanation: "Source of civic registers to evaluate user demographic parameters."
+                        },
+                        {
+                          title: "General System Ingestion Telemetry logs",
+                          type: "Kaggle Dataset",
+                          link: "https://www.kaggle.com/datasets",
+                          fitExplanation: "Sample metrics database to simulate telemetry sync pipelines."
+                        },
+                        {
+                          title: "awesome-nextjs-boilerplates",
+                          type: "GitHub Repository",
+                          link: "https://github.com/unicodeveloper/awesome-nextjs",
+                          fitExplanation: "Preconfigured project folders to boot the base prototype cleanly."
+                        },
+                        {
+                          title: "Low-latency database synchronization in edge networks (IEEE Trans)",
+                          type: "Research Paper",
+                          link: "https://ieeexplore.ieee.org/",
+                          fitExplanation: "Research detailing Firestore-like cached sync flows."
+                        },
+                        {
+                          title: "Next.js App Router & Server Actions Reference Guide",
+                          type: "Documentation",
+                          link: "https://nextjs.org/docs",
+                          fitExplanation: "Guide detailing components, rendering modes, and page pre-rendering structures."
+                        }
+                      ]).map((res, idx) => (
+                        <div 
+                          key={idx} 
+                          className="p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950/40 flex flex-col justify-between space-y-3 hover:border-violet-500/20 hover:bg-zinc-100/30 dark:hover:bg-zinc-950/60 transition-all duration-200"
+                        >
+                          <div className="space-y-2">
+                            <div className="flex justify-between items-start gap-2">
+                              <span className="text-[9px] font-extrabold uppercase tracking-wide px-2 py-0.5 rounded bg-violet-500/10 text-violet-600 dark:text-violet-400 border border-violet-500/15">
+                                {res.type}
+                              </span>
+                            </div>
+                            <h5 className="text-xs font-bold text-zinc-900 dark:text-zinc-100 leading-snug">
+                              {res.title}
+                            </h5>
+                            <p className="text-[11px] text-zinc-650 dark:text-zinc-400 leading-relaxed font-medium">
+                              <span className="font-bold text-zinc-450 dark:text-zinc-500">Why it fits:</span> {res.fitExplanation}
+                            </p>
+                          </div>
+                          
+                          <div className="pt-1.5 border-t border-zinc-100 dark:border-zinc-900/60">
+                            <a
+                              href={res.link}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-[11px] font-bold text-violet-600 dark:text-violet-400 hover:text-violet-500 transition-colors"
+                            >
+                              <span>Explore Resource</span>
+                              <span className="text-xs">→</span>
+                            </a>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* TAB 9: TEAM COLLABORATION HUB */}
+                <div className={`${activeDetailsTab === "collaboration" ? "block" : "hidden"} print:block space-y-6 print:break-avoid animate-in fade-in duration-200`}>
+                  <div className="space-y-6 text-left">
+                    
+                    {/* Header */}
+                    <div className="border-b border-zinc-200 dark:border-zinc-800 pb-3">
+                      <h4 className="text-sm font-extrabold text-zinc-900 dark:text-zinc-50">Team Collaboration Workspace</h4>
+                      <p className="text-xs text-zinc-500 mt-1">
+                        Invite project collaborators, assign roadmap tasks, post comments, and record project notes with real-time feedback loops.
+                      </p>
+                    </div>
+
+                    {/* Section Grid: Sharing Settings & Collaborators */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                      
+                      {/* Active Collaborators */}
+                      <div className="p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-950/20 space-y-3">
+                        <h5 className="text-[10px] font-extrabold uppercase text-zinc-400 dark:text-zinc-500 tracking-wider">Active Collaborators</h5>
+                        <div className="space-y-2.5">
+                          {collaborators.map((col, idx) => (
+                            <div key={idx} className="flex items-center justify-between text-xs">
+                              <div className="flex items-center gap-2">
+                                <div className="w-7 h-7 rounded-lg bg-violet-500/10 text-violet-600 dark:text-violet-400 flex items-center justify-center font-bold font-mono text-[10px]">
+                                  {col.name.substring(0, 2).toUpperCase()}
+                                </div>
+                                <div className="space-y-0.5">
+                                  <p className="font-bold text-zinc-800 dark:text-zinc-200">{col.name}</p>
+                                  <p className="text-[9px] text-zinc-400 dark:text-zinc-500">{col.email}</p>
+                                </div>
+                              </div>
+                              <span className="text-[9px] font-bold px-2 py-0.5 rounded-full bg-violet-500/10 text-violet-600 dark:text-violet-400">
+                                {col.role}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+
+                        {/* Invite Form */}
+                        <form onSubmit={handleInviteCollaborator} className="pt-3 border-t border-zinc-200/50 dark:border-zinc-800/50 flex gap-2">
+                          <input
+                            type="email"
+                            required
+                            placeholder="collaborator@example.com"
+                            value={newInviteEmail}
+                            onChange={(e) => setNewInviteEmail(e.target.value)}
+                            className="flex-grow px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-xs font-semibold focus:ring-1 focus:ring-violet-500 outline-none text-zinc-850 dark:text-zinc-150"
+                          />
+                          <select
+                            value={newInviteRole}
+                            onChange={(e) => setNewInviteRole(e.target.value)}
+                            className="px-2 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-xs font-bold outline-none cursor-pointer text-zinc-700 dark:text-zinc-300"
+                          >
+                            <option value="Editor">Editor</option>
+                            <option value="Viewer">Viewer</option>
+                            <option value="Admin">Admin</option>
+                          </select>
+                          <button
+                            type="submit"
+                            className="px-3.5 py-1.5 bg-violet-600 hover:bg-violet-500 text-white rounded-lg text-xs font-bold cursor-pointer"
+                          >
+                            Invite
+                          </button>
+                        </form>
+                      </div>
+
+                      {/* Sharing Link settings */}
+                      <div className="p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-950/20 space-y-3 flex flex-col justify-between">
+                        <div className="space-y-3">
+                          <h5 className="text-[10px] font-extrabold uppercase text-zinc-400 dark:text-zinc-500 tracking-wider">Project Access Settings</h5>
+                          
+                          <div className="space-y-1.5">
+                            <label className="text-[9px] font-bold uppercase text-zinc-400 block">Sharing Scope</label>
+                            <select
+                              value={shareScope}
+                              onChange={(e) => {
+                                const newScope = e.target.value;
+                                setShareScope(newScope);
+                                setActivities(prev => [
+                                  { text: `Alex Rivera updated project sharing scope to ${newScope}.`, time: "Just now" },
+                                  ...prev
+                                ]);
+                              }}
+                              className="w-full px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-xs font-semibold cursor-pointer outline-none focus:ring-1 focus:ring-violet-500 text-zinc-800 dark:text-zinc-200"
+                            >
+                              <option value="Private">Private (Invite Only)</option>
+                              <option value="Team">Team-Only (Active Workspace)</option>
+                              <option value="Public">Public (Read-Only to Feed)</option>
+                            </select>
+                          </div>
+                        </div>
+
+                        <div className="space-y-1 pt-3 border-t border-zinc-200/50 dark:border-zinc-800/50">
+                          <span className="text-[9px] font-bold uppercase text-zinc-400 block">Copy Share Link</span>
+                          <div className="flex gap-2">
+                            <input
+                              type="text"
+                              readOnly
+                              value={`http://localhost:3000/problems/${problem.id}`}
+                              className="flex-grow px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-100 dark:bg-zinc-900 text-[10px] font-mono text-zinc-500 select-all outline-none"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                navigator.clipboard.writeText(`http://localhost:3000/problems/${problem.id}`);
+                                setActivities(prev => [
+                                  { text: "Copied sharing link to clipboard.", time: "Just now" },
+                                  ...prev
+                                ]);
+                              }}
+                              className="px-3 py-1.5 bg-zinc-100 dark:bg-zinc-850 hover:bg-zinc-200 dark:hover:bg-zinc-800 rounded-lg text-xs font-bold text-zinc-700 dark:text-zinc-300 cursor-pointer"
+                            >
+                              Copy
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Collaborative Notes panel */}
+                    <div className="p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-950/20 space-y-2">
+                      <h5 className="text-[10px] font-extrabold uppercase text-zinc-400 dark:text-zinc-500 tracking-wider">Project Notes</h5>
+                      <textarea
+                        value={collabNotes}
+                        onChange={(e) => setCollabNotes(e.target.value)}
+                        placeholder="Add additional technical annotations, links, or notes..."
+                        rows={4}
+                        className="w-full p-3 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-xs font-semibold focus:ring-1 focus:ring-violet-500 outline-none leading-relaxed resize-none text-zinc-800 dark:text-zinc-200"
+                      />
+                    </div>
+
+                    {/* Grid Section: Task Assignments & Thread Comments */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                      
+                      {/* Task Assignment */}
+                      <div className="p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-950/20 space-y-3">
+                        <div className="flex justify-between items-center">
+                          <h5 className="text-[10px] font-extrabold uppercase text-zinc-400 dark:text-zinc-500 tracking-wider">Assigned Task Tracker</h5>
+                          <span className="text-[9px] font-bold font-mono px-2 py-0.5 rounded bg-violet-500/10 text-violet-600 dark:text-violet-400">
+                            {collabTasks.filter(t => t.completed).length}/{collabTasks.length} Completed
+                          </span>
+                        </div>
+
+                        <div className="space-y-2.5 max-h-[180px] overflow-y-auto pr-1">
+                          {collabTasks.map((t) => (
+                            <div
+                              key={t.id}
+                              onClick={() => handleToggleCollabTask(t.id)}
+                              className="flex items-center gap-3 cursor-pointer group"
+                            >
+                              <div className={`w-4.5 h-4.5 rounded border flex items-center justify-center transition-all ${
+                                t.completed
+                                  ? "bg-violet-600 border-violet-600 text-white"
+                                  : "border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 group-hover:border-violet-500/50"
+                              }`}>
+                                {t.completed && <Check size={10} />}
+                              </div>
+                              <div className="flex-grow">
+                                <p className={`text-xs font-semibold leading-none ${
+                                  t.completed ? "text-zinc-450 dark:text-zinc-500 line-through" : "text-zinc-700 dark:text-zinc-300"
+                                }`}>
+                                  {t.title}
+                                </p>
+                                <span className="text-[9px] text-zinc-450 dark:text-zinc-500 mt-1 block">Assignee: {t.assignee}</span>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+
+                        {/* Add Task Form */}
+                        <form onSubmit={handleCreateCollabTask} className="pt-3 border-t border-zinc-200/50 dark:border-zinc-800/50 space-y-2">
+                          <div className="flex gap-2">
+                            <input
+                              type="text"
+                              required
+                              placeholder="Add a new task..."
+                              value={newTaskTitle}
+                              onChange={(e) => setNewTaskTitle(e.target.value)}
+                              className="flex-grow px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-xs font-semibold focus:ring-1 focus:ring-violet-500 outline-none text-zinc-800 dark:text-zinc-200"
+                            />
+                            <button
+                              type="submit"
+                              className="px-3.5 py-1.5 bg-violet-600 hover:bg-violet-500 text-white rounded-lg text-xs font-bold cursor-pointer"
+                            >
+                              Assign
+                            </button>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-[9px] font-bold text-zinc-400">Assign To:</span>
+                            <select
+                              value={newTaskAssignee}
+                              onChange={(e) => setNewTaskAssignee(e.target.value)}
+                              className="px-2 py-1 rounded bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-[10px] font-bold outline-none cursor-pointer text-zinc-700 dark:text-zinc-300"
+                            >
+                              {collaborators.map((c, i) => (
+                                <option key={i} value={c.email}>{c.name}</option>
+                              ))}
+                            </select>
+                          </div>
+                        </form>
+                      </div>
+
+                      {/* Comments Thread logs */}
+                      <div className="p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-950/20 space-y-3">
+                        <h5 className="text-[10px] font-extrabold uppercase text-zinc-400 dark:text-zinc-500 tracking-wider">Discussion Board</h5>
+                        
+                        <div className="space-y-3 max-h-[180px] overflow-y-auto pr-1">
+                          {comments.map((comm) => (
+                            <div key={comm.id} className="text-xs space-y-0.5 border-b border-zinc-200/40 dark:border-zinc-800/40 pb-2 last:border-b-0 last:pb-0">
+                              <div className="flex justify-between items-center text-[10px] font-mono text-zinc-400">
+                                <span className="font-bold text-violet-600 dark:text-violet-400">{comm.author}</span>
+                                <span>{comm.date}</span>
+                              </div>
+                              <p className="text-zinc-650 dark:text-zinc-300 leading-relaxed font-semibold">
+                                {comm.text}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+
+                        {/* Post comment form */}
+                        <form onSubmit={handlePostComment} className="pt-3 border-t border-zinc-200/50 dark:border-zinc-800/50 flex gap-2">
+                          <input
+                            type="text"
+                            required
+                            placeholder="Post comment to dashboard..."
+                            value={newCommentText}
+                            onChange={(e) => setNewCommentText(e.target.value)}
+                            className="flex-grow px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-xs font-semibold focus:ring-1 focus:ring-violet-500 outline-none text-zinc-805 dark:text-zinc-200"
+                          />
+                          <button
+                            type="submit"
+                            className="px-3.5 py-1.5 bg-violet-600 hover:bg-violet-500 text-white rounded-lg text-xs font-bold cursor-pointer"
+                          >
+                            Comment
+                          </button>
+                        </form>
+                      </div>
+                    </div>
+
+                    {/* Activity Timeline logs */}
+                    <div className="p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-950/20 space-y-3">
+                      <h5 className="text-[10px] font-extrabold uppercase text-zinc-400 dark:text-zinc-500 tracking-wider">Activity History Timeline</h5>
+                      <div className="space-y-2.5 max-h-[140px] overflow-y-auto pr-1">
+                        {activities.map((act, idx) => (
+                          <div key={idx} className="flex justify-between items-center text-[11px] font-semibold text-zinc-600 dark:text-zinc-455">
+                            <span className="flex items-center gap-1.5">
+                              <span className="w-1.5 h-1.5 rounded-full bg-violet-500" />
+                              <span>{act.text}</span>
+                            </span>
+                            <span className="text-[9px] text-zinc-400 font-mono">{act.time}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
                   </div>
                 </div>
 
@@ -760,11 +1348,38 @@ export default function ProblemDetails() {
 
               {/* Export PDF Report */}
               <button
-                onClick={handleExportPDF}
+                onClick={() => exportBlueprint("pdf")}
                 className="w-full py-2.5 px-4 rounded-xl border border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-900 text-zinc-700 dark:text-zinc-300 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors shadow-sm print:hidden"
               >
-                <span>Export PDF Report</span>
-                <span>📥</span>
+                <span>Export as PDF</span>
+                <span>📄</span>
+              </button>
+
+              {/* Export Word Blueprint */}
+              <button
+                onClick={() => exportBlueprint("word")}
+                className="w-full py-2.5 px-4 rounded-xl border border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-900 text-zinc-700 dark:text-zinc-300 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors shadow-sm print:hidden"
+              >
+                <span>Export as Word (.doc)</span>
+                <span>📝</span>
+              </button>
+
+              {/* Export Markdown Blueprint */}
+              <button
+                onClick={() => exportBlueprint("markdown")}
+                className="w-full py-2.5 px-4 rounded-xl border border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-900 text-zinc-700 dark:text-zinc-300 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors shadow-sm print:hidden"
+              >
+                <span>Export as Markdown</span>
+                <span>⬇️</span>
+              </button>
+
+              {/* Export JSON Payload */}
+              <button
+                onClick={() => exportBlueprint("json")}
+                className="w-full py-2.5 px-4 rounded-xl border border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-900 text-zinc-700 dark:text-zinc-300 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors shadow-sm print:hidden"
+              >
+                <span>Export as JSON</span>
+                <span>📁</span>
               </button>
             </div>
 

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Brain, Sun, Moon, Menu, X } from "./Icons";
+import { Brain, Sun, Moon, Menu, X, Monitor } from "./Icons";
 import { useTheme } from "./ThemeContext";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
@@ -18,6 +18,10 @@ export default function Navbar() {
     ? [
         { label: "Home", href: "/" },
         { label: "Dashboard", href: "/dashboard" },
+        ...(user?.role === "admin" ? [{ label: "Admin Panel", href: "/admin" }] : []),
+        { label: "Team Builder", href: "/team-builder" },
+        { label: "Sprint Planner", href: "/sprint-planner" },
+        { label: "Startup Advisor", href: "/startup-advisor" },
         { label: "Search Sandbox", href: "/search" },
         { label: "Profile", href: "/profile" },
       ]
@@ -81,7 +85,13 @@ export default function Navbar() {
               className="p-2 rounded-xl border border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-900 transition-colors cursor-pointer"
             >
               {mounted ? (
-                theme === "light" ? <Moon size={20} /> : <Sun size={20} />
+                theme === "light" ? (
+                  <Sun size={20} />
+                ) : theme === "dark" ? (
+                  <Moon size={20} />
+                ) : (
+                  <Monitor size={20} />
+                )
               ) : (
                 <div className="w-5 h-5" />
               )}
@@ -121,7 +131,13 @@ export default function Navbar() {
               className="p-2 rounded-xl border border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-900 transition-colors cursor-pointer"
             >
               {mounted ? (
-                theme === "light" ? <Moon size={18} /> : <Sun size={18} />
+                theme === "light" ? (
+                  <Sun size={18} />
+                ) : theme === "dark" ? (
+                  <Moon size={18} />
+                ) : (
+                  <Monitor size={18} />
+                )
               ) : (
                 <div className="w-[18px] h-[18px]" />
               )}

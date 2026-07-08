@@ -1,11 +1,76 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import { useAuth } from "@/context/AuthContext";
 import { useRouter } from "next/navigation";
 import { Sparkles, Brain } from "@/components/Icons";
+import Toast from "@/components/Toast";
+
+// Password Complexity Validator
+function validatePassword(password: string, name: string = "", email: string = "") {
+  const meetsMinLength = password.length >= 12;
+  const hasUppercase = /[A-Z]/.test(password);
+  const hasLowercase = /[a-z]/.test(password);
+  const hasNumber = /[0-9]/.test(password);
+  const hasSpecial = /[!@#$%^&*()_+\-=\[\]\{\}\|;:',\.<>\/?]/.test(password);
+  const noSpaces = !/\s/.test(password);
+  
+  let notContainsNameOrEmail = true;
+  if (password) {
+    if (name && name.length >= 3 && password.toLowerCase().includes(name.toLowerCase())) {
+      notContainsNameOrEmail = false;
+    }
+    if (email) {
+      const emailUsername = email.split("@")[0];
+      if (emailUsername && emailUsername.length >= 3 && password.toLowerCase().includes(emailUsername.toLowerCase())) {
+        notContainsNameOrEmail = false;
+      }
+    }
+  }
+
+  const commonPasswords = ["password123", "1234567890", "qwertyuiopas", "innovateai123", "administrator"];
+  const notCommon = !commonPasswords.includes(password.toLowerCase());
+
+  let score = 0;
+  if (password.length >= 6) {
+    if (password.length >= 8) score++;
+    if (meetsMinLength) score++;
+    if (hasUppercase && hasLowercase) score++;
+    if (hasNumber) score++;
+    if (hasSpecial) score++;
+  }
+  
+  if (!noSpaces || !notContainsNameOrEmail || !notCommon) {
+    score = Math.max(1, score - 2);
+  }
+
+  let strengthLabel = "Very Weak";
+  if (score >= 5 && password.length >= 16) {
+    strengthLabel = "Very Strong";
+  } else if (score >= 4) {
+    strengthLabel = "Strong";
+  } else if (score >= 3) {
+    strengthLabel = "Medium";
+  } else if (score >= 2) {
+    strengthLabel = "Weak";
+  }
+
+  return {
+    meetsMinLength,
+    hasUppercase,
+    hasLowercase,
+    hasNumber,
+    hasSpecial,
+    noSpaces,
+    notContainsNameOrEmail,
+    notCommon,
+    strengthScore: score,
+    strengthLabel,
+    isValid: meetsMinLength && hasUppercase && hasLowercase && hasNumber && hasSpecial && noSpaces && notContainsNameOrEmail && notCommon
+  };
+}
 
 export default function SignUp() {
   const { signUpWithEmail, signInWithGoogle, user } = useAuth();
@@ -13,54 +78,103 @@ export default function SignUp() {
 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState<"student" | "developer" | "researcher" | "startup">("student");
+  const [role, setRole] = useState<"student" | "developer" | "researcher" | "startup" | "admin">("student");
   const [password, setPassword] = useState("");
-  const [errorMsg, setErrorMsg] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [loading, setLoading] = useState(false);
+  
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  
+  const [toast, setToast] = useState<{ message: string; type: "success" | "error" | "info" } | null>(null);
+  const [redirectPath, setRedirectPath] = useState("/dashboard");
+  const [lastSubmitTime, setLastSubmitTime] = useState(0);
 
-  // If already logged in, redirect to dashboard
-  React.useEffect(() => {
-    if (user) {
-      router.push("/dashboard");
+  // Retrieve redirect parameter safely
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const redirectParam = params.get("redirect");
+    if (redirectParam) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setRedirectPath(redirectParam);
     }
-  }, [user, router]);
+  }, []);
+
+  // Redirect if already logged in
+  useEffect(() => {
+    if (user) {
+      router.push(redirectPath);
+    }
+  }, [user, redirectPath, router]);
+
+  // Compute validations real-time
+  const validation = validatePassword(password, name, email);
+  const passwordsMatch = password === confirmPassword && password !== "";
+  const canRegister = name.trim() !== "" && email.trim() !== "" && validation.isValid && passwordsMatch;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name || !email || !password) {
-      setErrorMsg("Please fill in all registration fields.");
-      return;
-    }
-    if (password.length < 6) {
-      setErrorMsg("Password must be at least 6 characters.");
+    if (!canRegister) {
+      setToast({ message: "Please resolve all password strength requirements first.", type: "error" });
       return;
     }
 
+    if (Date.now() - lastSubmitTime < 2000) {
+      setToast({ message: "Multiple rapid requests. Please wait.", type: "error" });
+      return;
+    }
+
+    setLastSubmitTime(Date.now());
     setLoading(true);
-    setErrorMsg("");
+    setToast(null);
 
     try {
       await signUpWithEmail(email, name, role, password);
-      router.push("/dashboard");
+      setToast({ message: "Account created successfully! Verification email sent.", type: "success" });
+      router.push(redirectPath);
     } catch (err: unknown) {
-      const error = err as { message?: string };
+      const error = err as { code?: string; message?: string };
       console.error(error);
-      setErrorMsg(error.message || "Failed to create user account.");
+      setToast({ message: error.message || "Failed to create user account.", type: "error" });
       setLoading(false);
     }
   };
 
   const handleGoogleSignup = async () => {
     setLoading(true);
-    setErrorMsg("");
+    setToast(null);
     try {
       await signInWithGoogle();
-      router.push("/dashboard");
+      setToast({ message: "Google Social Sign-Up success!", type: "success" });
+      router.push(redirectPath);
     } catch (err: unknown) {
-      const error = err as { message?: string };
+      const error = err as { code?: string; message?: string };
       console.error(error);
-      setErrorMsg(error.message || "Google Social registration failed.");
+      setToast({ message: error.message || "Google Social registration failed.", type: "error" });
       setLoading(false);
+    }
+  };
+
+  const getStrengthBarWidth = (score: number) => {
+    if (!password) return "0%";
+    switch (score) {
+      case 1: return "20%";
+      case 2: return "40%";
+      case 3: return "60%";
+      case 4: return "80%";
+      case 5: return "100%";
+      default: return "10%";
+    }
+  };
+
+  const getStrengthColor = (label: string) => {
+    switch (label) {
+      case "Very Weak": return "bg-rose-500";
+      case "Weak": return "bg-orange-500";
+      case "Medium": return "bg-amber-500";
+      case "Strong": return "bg-emerald-500";
+      case "Very Strong": return "bg-green-600";
+      default: return "bg-zinc-200 dark:bg-zinc-800";
     }
   };
 
@@ -86,13 +200,6 @@ export default function SignUp() {
             </p>
           </div>
 
-          {/* Alert error container */}
-          {errorMsg && (
-            <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs font-semibold leading-relaxed animate-shake">
-              ⚠️ {errorMsg}
-            </div>
-          )}
-
           {/* Form */}
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="space-y-1.5">
@@ -105,7 +212,8 @@ export default function SignUp() {
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 disabled={loading}
-                className="w-full px-4 py-2.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-sm focus:ring-2 focus:ring-violet-500 outline-none transition-all"
+                required
+                className="w-full px-4 py-2.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-sm focus:ring-2 focus:ring-violet-500 outline-none transition-all disabled:opacity-50"
               />
             </div>
 
@@ -119,7 +227,8 @@ export default function SignUp() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 disabled={loading}
-                className="w-full px-4 py-2.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-sm focus:ring-2 focus:ring-violet-500 outline-none transition-all"
+                required
+                className="w-full px-4 py-2.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-sm focus:ring-2 focus:ring-violet-500 outline-none transition-all disabled:opacity-50"
               />
             </div>
 
@@ -129,14 +238,15 @@ export default function SignUp() {
               </label>
               <select
                 value={role}
-                onChange={(e) => setRole(e.target.value as "student" | "developer" | "researcher" | "startup")}
+                onChange={(e) => setRole(e.target.value as "student" | "developer" | "researcher" | "startup" | "admin")}
                 disabled={loading}
-                className="w-full px-4 py-2.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-sm focus:ring-2 focus:ring-violet-500 outline-none transition-all cursor-pointer"
+                className="w-full px-4 py-2.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-sm focus:ring-2 focus:ring-violet-500 outline-none transition-all cursor-pointer disabled:opacity-50"
               >
                 <option value="student">Student Innovator</option>
                 <option value="developer">Fullstack Builder</option>
                 <option value="startup">Startup Founder</option>
                 <option value="researcher">AI Researcher</option>
+                <option value="admin">System Admin</option>
               </select>
             </div>
 
@@ -144,19 +254,119 @@ export default function SignUp() {
               <label className="text-xs font-bold uppercase tracking-wider text-zinc-400 dark:text-zinc-500">
                 Password
               </label>
-              <input
-                type="password"
-                placeholder="At least 6 characters"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                disabled={loading}
-                className="w-full px-4 py-2.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-sm focus:ring-2 focus:ring-violet-500 outline-none transition-all"
-              />
+              <div className="relative">
+                <input
+                  type={showPassword ? "text" : "password"}
+                  placeholder="At least 12 characters"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  disabled={loading}
+                  required
+                  className="w-full px-4 py-2.5 pr-12 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-sm focus:ring-2 focus:ring-violet-500 outline-none transition-all disabled:opacity-50"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  disabled={loading}
+                  className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-zinc-400 hover:text-zinc-650 dark:hover:text-zinc-200 cursor-pointer disabled:opacity-50"
+                >
+                  {showPassword ? "Hide" : "Show"}
+                </button>
+              </div>
+
+              {/* Password Strength Meter */}
+              {password && (
+                <div className="space-y-1 pt-1.5 animate-in fade-in duration-200">
+                  <div className="flex justify-between items-center text-[10px] font-bold">
+                    <span className="text-zinc-400 uppercase font-mono">Password strength</span>
+                    <span className={`${getStrengthColor(validation.strengthLabel)} bg-clip-text text-transparent`}>
+                      {validation.strengthLabel}
+                    </span>
+                  </div>
+                  <div className="h-1.5 w-full bg-zinc-200 dark:bg-zinc-800 rounded-full overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all duration-300 ${getStrengthColor(validation.strengthLabel)}`}
+                      style={{ width: getStrengthBarWidth(validation.strengthScore) }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* Real-time Checklist */}
+              <div className="grid grid-cols-2 gap-x-4 gap-y-1 pt-2 bg-zinc-50/50 dark:bg-zinc-950/20 p-2.5 rounded-xl border border-zinc-200/50 dark:border-zinc-800/50 text-[10px] font-semibold text-zinc-500">
+                <div className={`flex items-center gap-1.5 ${validation.meetsMinLength ? "text-emerald-500" : "text-zinc-400"}`}>
+                  <span>{validation.meetsMinLength ? "✓" : "○"}</span>
+                  <span>Min 12 characters</span>
+                </div>
+                <div className={`flex items-center gap-1.5 ${validation.hasUppercase ? "text-emerald-500" : "text-zinc-400"}`}>
+                  <span>{validation.hasUppercase ? "✓" : "○"}</span>
+                  <span>Uppercase letter</span>
+                </div>
+                <div className={`flex items-center gap-1.5 ${validation.hasLowercase ? "text-emerald-500" : "text-zinc-400"}`}>
+                  <span>{validation.hasLowercase ? "✓" : "○"}</span>
+                  <span>Lowercase letter</span>
+                </div>
+                <div className={`flex items-center gap-1.5 ${validation.hasNumber ? "text-emerald-500" : "text-zinc-400"}`}>
+                  <span>{validation.hasNumber ? "✓" : "○"}</span>
+                  <span>At least 1 number</span>
+                </div>
+                <div className={`flex items-center gap-1.5 ${validation.hasSpecial ? "text-emerald-500" : "text-zinc-400"}`}>
+                  <span>{validation.hasSpecial ? "✓" : "○"}</span>
+                  <span>Special character</span>
+                </div>
+                <div className={`flex items-center gap-1.5 ${validation.noSpaces ? "text-emerald-500" : "text-zinc-400"}`}>
+                  <span>{validation.noSpaces ? "✓" : "○"}</span>
+                  <span>No spaces</span>
+                </div>
+                <div className={`col-span-2 flex items-center gap-1.5 ${validation.notContainsNameOrEmail ? "text-emerald-500" : "text-rose-500"}`}>
+                  <span>{validation.notContainsNameOrEmail ? "✓" : "✗"}</span>
+                  <span>Cannot contain name or email identifier</span>
+                </div>
+                <div className={`col-span-2 flex items-center gap-1.5 ${validation.notCommon ? "text-emerald-500" : "text-rose-500"}`}>
+                  <span>{validation.notCommon ? "✓" : "✗"}</span>
+                  <span>Exclude commonly used passwords</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold uppercase tracking-wider text-zinc-400 dark:text-zinc-500">
+                Confirm Password
+              </label>
+              <div className="relative">
+                <input
+                  type={showConfirmPassword ? "text" : "password"}
+                  placeholder="Re-enter password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  disabled={loading}
+                  required
+                  className="w-full px-4 py-2.5 pr-12 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-sm focus:ring-2 focus:ring-violet-500 outline-none transition-all disabled:opacity-50"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                  disabled={loading}
+                  className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-zinc-400 hover:text-zinc-650 dark:hover:text-zinc-200 cursor-pointer disabled:opacity-50"
+                >
+                  {showConfirmPassword ? "Hide" : "Show"}
+                </button>
+              </div>
+
+              {confirmPassword && (
+                <div className="text-[10px] font-bold pt-0.5 pl-1">
+                  {passwordsMatch ? (
+                    <span className="text-emerald-500 flex items-center gap-1">✓ Passwords match</span>
+                  ) : (
+                    <span className="text-rose-500 flex items-center gap-1">✗ Passwords do not match</span>
+                  )}
+                </div>
+              )}
             </div>
 
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || !canRegister}
               className="w-full py-3 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-white font-bold text-sm shadow shadow-violet-500/10 cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2"
             >
               {loading ? (
@@ -184,7 +394,7 @@ export default function SignUp() {
           <button
             onClick={handleGoogleSignup}
             disabled={loading}
-            className="w-full py-2.5 rounded-xl border border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-900 text-zinc-700 dark:text-zinc-300 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+            className="w-full py-2.5 rounded-xl border border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-900 text-zinc-700 dark:text-zinc-305 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
           >
             <svg className="w-4 h-4" viewBox="0 0 24 24">
               <path
@@ -219,6 +429,14 @@ export default function SignUp() {
       </main>
 
       <Footer />
+
+      {toast && (
+        <Toast
+          message={toast.message}
+          type={toast.type}
+          onClose={() => setToast(null)}
+        />
+      )}
     </div>
   );
 }

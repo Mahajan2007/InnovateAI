@@ -7,10 +7,11 @@ import {
   signInWithPopup,
   GoogleAuthProvider,
   signOut,
-  onAuthStateChanged
+  onAuthStateChanged,
+  sendEmailVerification
 } from "firebase/auth";
 import { auth, isConfigValid } from "@/firebase/firebase";
-import { getUserProfile, createUserProfile } from "@/firebase/db";
+import { getUserProfile, createUserProfile, updateUserLastLoginAndVerification, updateUserProfile } from "@/firebase/db";
 import { UserProfile } from "@/types/db";
 
 interface AuthContextType {
@@ -21,6 +22,8 @@ interface AuthContextType {
   signUpWithEmail: (email: string, displayName: string, role: UserProfile["role"], password: string) => Promise<void>;
   signInWithGoogle: () => Promise<void>;
   logout: () => Promise<void>;
+  refreshEmailVerification: () => Promise<void>;
+  resendVerificationEmail: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -55,7 +58,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         try {
           const profile = await getUserProfile(firebaseUser.uid);
           if (profile) {
-            setUser(profile);
+            setUser({
+              ...profile,
+              emailVerified: firebaseUser.emailVerified
+            });
+            // Asynchronously sync database fields
+            updateUserLastLoginAndVerification(firebaseUser.uid, firebaseUser.emailVerified).catch(console.error);
           } else {
             // Profile entry doesn't exist in Firestore yet (e.g. initial Google login)
             const newProfile: UserProfile = {
@@ -66,7 +74,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               role: "student",
               credits: 10,
               createdAt: new Date(),
-              updatedAt: new Date()
+              updatedAt: new Date(),
+              skills: [],
+              interests: [],
+              lastLogin: new Date(),
+              emailVerified: firebaseUser.emailVerified
             };
             await createUserProfile(newProfile);
             setUser(newProfile);
@@ -81,7 +93,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             role: "student",
             credits: 5,
             createdAt: new Date(),
-            updatedAt: new Date()
+            updatedAt: new Date(),
+            skills: [],
+            interests: [],
+            lastLogin: new Date(),
+            emailVerified: firebaseUser.emailVerified
           });
         }
       } else {
@@ -110,7 +126,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           role: found.role,
           credits: found.credits,
           createdAt: found.createdAt,
-          updatedAt: new Date()
+          updatedAt: new Date(),
+          skills: found.skills || [],
+          interests: found.interests || [],
+          lastLogin: new Date(),
+          emailVerified: found.emailVerified ?? false
         };
         setUser(profile);
         localStorage.setItem("mock_user", JSON.stringify(profile));
@@ -126,7 +146,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             role: "student",
             credits: 10,
             createdAt: new Date(),
-            updatedAt: new Date()
+            updatedAt: new Date(),
+            skills: ["React", "AI Prompting"],
+            interests: ["HealthTech", "ClimateTech"],
+            lastLogin: new Date(),
+            emailVerified: true
+          };
+          setUser(profile);
+          localStorage.setItem("mock_user", JSON.stringify(profile));
+          return;
+        }
+        if (email === "admin@innovateai.com" && password === "adminpassword") {
+          const profile: UserProfile = {
+            id: "mock_user_admin",
+            email: "admin@innovateai.com",
+            displayName: "System Admin",
+            photoURL: "https://api.dicebear.com/7.x/pixel-art/svg?seed=admin",
+            role: "admin",
+            credits: 999,
+            createdAt: new Date(),
+            updatedAt: new Date(),
+            skills: ["Administration", "Security"],
+            interests: ["Metrics", "Management"],
+            lastLogin: new Date(),
+            emailVerified: true
           };
           setUser(profile);
           localStorage.setItem("mock_user", JSON.stringify(profile));
@@ -159,7 +202,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         role,
         password,
         credits: 10,
-        createdAt: new Date()
+        createdAt: new Date(),
+        skills: [],
+        interests: [],
+        lastLogin: new Date(),
+        emailVerified: false
       };
       
       const savedMockUsers = JSON.parse(localStorage.getItem("mock_users_db") || "[]");
@@ -178,7 +225,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         role,
         credits: 10,
         createdAt: newMockUser.createdAt,
-        updatedAt: new Date()
+        updatedAt: new Date(),
+        skills: [],
+        interests: [],
+        lastLogin: newMockUser.lastLogin,
+        emailVerified: newMockUser.emailVerified
       };
       
       setUser(profile);
@@ -188,6 +239,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     // Real Firebase Sign Up
     const userCredential = await createUserWithEmailAndPassword(auth, email, password);
+    
+    // Send email verification
+    try {
+      await sendEmailVerification(userCredential.user);
+    } catch (verifErr) {
+      console.error("Failed to send email verification during registration:", verifErr);
+    }
+
     const newProfile: UserProfile = {
       id: userCredential.user.uid,
       email,
@@ -196,7 +255,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       role,
       credits: 10,
       createdAt: new Date(),
-      updatedAt: new Date()
+      updatedAt: new Date(),
+      skills: [],
+      interests: [],
+      lastLogin: new Date(),
+      emailVerified: false
     };
     await createUserProfile(newProfile);
     setUser(newProfile);
@@ -216,7 +279,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         role: "developer",
         credits: 10,
         createdAt: new Date(),
-        updatedAt: new Date()
+        updatedAt: new Date(),
+        skills: ["TypeScript", "Next.js"],
+        interests: ["DeFi"],
+        lastLogin: new Date(),
+        emailVerified: true
       };
       setUser(profile);
       localStorage.setItem("mock_user", JSON.stringify(profile));
@@ -244,6 +311,54 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(null);
   };
 
+  /* ============================================================================
+     5. REFRESH & RESEND EMAIL VERIFICATION
+     ========================================================================== */
+  const refreshEmailVerification = async () => {
+    if (!isConfigValid) {
+      // Mock Mode: simulate verification toggle
+      if (user) {
+        const updated = { ...user, emailVerified: true };
+        setUser(updated);
+        localStorage.setItem("mock_user", JSON.stringify(updated));
+        
+        // Also update simulated users db if present
+        const savedMockUsers = JSON.parse(localStorage.getItem("mock_users_db") || "[]");
+        const matchIdx = savedMockUsers.findIndex((u: { id: string }) => u.id === user.id);
+        if (matchIdx !== -1) {
+          savedMockUsers[matchIdx].emailVerified = true;
+          localStorage.setItem("mock_users_db", JSON.stringify(savedMockUsers));
+        }
+      }
+      return;
+    }
+
+    const firebaseUser = auth.currentUser;
+    if (firebaseUser) {
+      await firebaseUser.reload();
+      const freshUser = auth.currentUser;
+      if (freshUser) {
+        setUser(prev => prev ? { ...prev, emailVerified: freshUser.emailVerified } : null);
+        try {
+          await updateUserProfile(freshUser.uid, { emailVerified: freshUser.emailVerified });
+        } catch (err) {
+          console.error("Failed to sync updated emailVerified in Firestore:", err);
+        }
+      }
+    }
+  };
+
+  const resendVerificationEmail = async () => {
+    if (!isConfigValid) {
+      console.log("Mock Mode: Simulating resend email verification.");
+      return;
+    }
+    const firebaseUser = auth.currentUser;
+    if (firebaseUser) {
+      await sendEmailVerification(firebaseUser);
+    }
+  };
+
   return (
     <AuthContext.Provider
       value={{
@@ -253,7 +368,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         signInWithEmail,
         signUpWithEmail,
         signInWithGoogle,
-        logout
+        logout,
+        refreshEmailVerification,
+        resendVerificationEmail
       }}
     >
       {children}

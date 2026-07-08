@@ -186,3 +186,13 @@ export async function getAllCategories(): Promise<Category[]> {
   const querySnapshot = await getDocs(q);
   return querySnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }) as Category);
 }
+
+export async function updateUserLastLoginAndVerification(userId: string, emailVerified: boolean): Promise<void> {
+  checkDb();
+  const docRef = doc(db, "users", userId);
+  await updateDoc(docRef, {
+    lastLogin: serverTimestamp(),
+    emailVerified: emailVerified,
+    updatedAt: serverTimestamp(),
+  });
+}

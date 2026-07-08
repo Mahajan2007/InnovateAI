@@ -1,11 +1,12 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import { useAuth } from "@/context/AuthContext";
 import { useRouter } from "next/navigation";
 import { Sparkles, Brain } from "@/components/Icons";
+import Toast from "@/components/Toast";
 
 export default function Login() {
   const { signInWithEmail, signInWithGoogle, user } = useAuth();
@@ -13,47 +14,156 @@ export default function Login() {
   
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [errorMsg, setErrorMsg] = useState("");
   const [loading, setLoading] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  
+  const [toast, setToast] = useState<{ message: string; type: "success" | "error" | "info" } | null>(null);
+  const [redirectPath, setRedirectPath] = useState("/dashboard");
+  
+  // Lockout protection states
+  const [lockoutSecs, setLockoutSecs] = useState(0);
+  const [lockoutActive, setLockoutActive] = useState(false);
+  const [lastSubmitTime, setLastSubmitTime] = useState(0);
 
-  // If already logged in, redirect to dashboard
-  React.useEffect(() => {
-    if (user) {
-      router.push("/dashboard");
+  // Retrieve redirect parameter safely
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const redirectParam = params.get("redirect");
+    if (redirectParam) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setRedirectPath(redirectParam);
     }
-  }, [user, router]);
+  }, []);
+
+  // Monitor and tick down lockout
+  useEffect(() => {
+    const checkEmailLockout = (targetEmail: string) => {
+      if (!targetEmail) return;
+      const key = `failed_login_lockout_${targetEmail.replace(/[^a-zA-Z0-9]/g, "_")}`;
+      const stored = localStorage.getItem(key);
+      if (stored) {
+        const { lockUntil } = JSON.parse(stored);
+        if (Date.now() < lockUntil) {
+          const remaining = Math.ceil((lockUntil - Date.now()) / 1000);
+          setLockoutSecs(remaining);
+          setLockoutActive(true);
+          return;
+        }
+      }
+      setLockoutActive(false);
+      setLockoutSecs(0);
+    };
+
+    if (email) {
+      checkEmailLockout(email);
+    }
+
+    const interval = setInterval(() => {
+      if (email) {
+        checkEmailLockout(email);
+      }
+    }, 1000);
+
+    return () => clearInterval(interval);
+  }, [email]);
+
+  // If already logged in, redirect to the target path
+  useEffect(() => {
+    if (user) {
+      router.push(redirectPath);
+    }
+  }, [user, redirectPath, router]);
+
+  const translateAuthError = (code: string) => {
+    switch (code) {
+      case "auth/user-not-found":
+      case "auth/wrong-password":
+      case "auth/invalid-credential":
+        return "Incorrect email or password. Please verify your credentials.";
+      case "auth/invalid-email":
+        return "The email address is formatted incorrectly.";
+      case "auth/too-many-requests":
+        return "Too many requests. Account access is temporarily blocked.";
+      case "auth/user-disabled":
+        return "This user account has been disabled by administrators.";
+      default:
+        return "Authentication failed. Please verify connection and try again.";
+    }
+  };
+
+  const registerFailedAttempt = (targetEmail: string) => {
+    if (!targetEmail) return;
+    const lockKey = `failed_login_lockout_${targetEmail.replace(/[^a-zA-Z0-9]/g, "_")}`;
+    const attemptsKey = `failed_login_attempts_${targetEmail.replace(/[^a-zA-Z0-9]/g, "_")}`;
+    
+    const attempts = Number(localStorage.getItem(attemptsKey) || "0") + 1;
+    if (attempts >= 5) {
+      const lockUntil = Date.now() + 60000; // 60 seconds
+      localStorage.setItem(lockKey, JSON.stringify({ lockUntil }));
+      localStorage.setItem(attemptsKey, "0");
+      setLockoutActive(true);
+      setLockoutSecs(60);
+      setToast({ message: "Too many failed attempts. Access blocked for 60 seconds.", type: "error" });
+    } else {
+      localStorage.setItem(attemptsKey, String(attempts));
+      setToast({ message: `Invalid credentials. Attempt ${attempts} of 5 before lockout.`, type: "error" });
+    }
+  };
+
+  const clearFailedAttempts = (targetEmail: string) => {
+    if (!targetEmail) return;
+    const lockKey = `failed_login_lockout_${targetEmail.replace(/[^a-zA-Z0-9]/g, "_")}`;
+    const attemptsKey = `failed_login_attempts_${targetEmail.replace(/[^a-zA-Z0-9]/g, "_")}`;
+    localStorage.removeItem(lockKey);
+    localStorage.removeItem(attemptsKey);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!email || !password) {
-      setErrorMsg("Please fill in all credentials.");
+      setToast({ message: "Please fill in all credentials.", type: "error" });
       return;
     }
 
+    // Rate-limiting check
+    if (Date.now() - lastSubmitTime < 2000) {
+      setToast({ message: "Multiple rapid requests. Please wait.", type: "error" });
+      return;
+    }
+
+    if (lockoutActive) {
+      setToast({ message: `Lockout active. Please wait ${lockoutSecs} seconds.`, type: "error" });
+      return;
+    }
+
+    setLastSubmitTime(Date.now());
     setLoading(true);
-    setErrorMsg("");
+    setToast(null);
     
     try {
       await signInWithEmail(email, password);
-      router.push("/dashboard");
+      clearFailedAttempts(email);
+      setToast({ message: "Authenticated successfully!", type: "success" });
+      router.push(redirectPath);
     } catch (err: unknown) {
-      const error = err as { message?: string };
+      const error = err as { code?: string; message?: string };
       console.error(error);
-      setErrorMsg(error.message || "Invalid authentication credentials.");
+      registerFailedAttempt(email);
       setLoading(false);
     }
   };
 
   const handleGoogleLogin = async () => {
     setLoading(true);
-    setErrorMsg("");
+    setToast(null);
     try {
       await signInWithGoogle();
-      router.push("/dashboard");
+      setToast({ message: "Google Social Sign-In success!", type: "success" });
+      router.push(redirectPath);
     } catch (err: unknown) {
-      const error = err as { message?: string };
+      const error = err as { code?: string; message?: string };
       console.error(error);
-      setErrorMsg(error.message || "Google Social login failed.");
+      setToast({ message: translateAuthError(error.code || "") || error.message || "Google Social login failed.", type: "error" });
       setLoading(false);
     }
   };
@@ -80,13 +190,6 @@ export default function Login() {
             </p>
           </div>
 
-          {/* Alert error container */}
-          {errorMsg && (
-            <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs font-semibold leading-relaxed animate-shake">
-              ⚠️ {errorMsg}
-            </div>
-          )}
-
           {/* Form */}
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="space-y-1.5">
@@ -98,8 +201,8 @@ export default function Login() {
                 placeholder="developer@example.com"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                disabled={loading}
-                className="w-full px-4 py-2.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-sm focus:ring-2 focus:ring-violet-500 outline-none transition-all"
+                disabled={loading || lockoutActive}
+                className="w-full px-4 py-2.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-sm focus:ring-2 focus:ring-violet-500 outline-none transition-all disabled:opacity-50"
               />
             </div>
 
@@ -112,15 +215,32 @@ export default function Login() {
                   Forgot Password?
                 </a>
               </div>
-              <input
-                type="password"
-                placeholder="••••••••"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                disabled={loading}
-                className="w-full px-4 py-2.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-sm focus:ring-2 focus:ring-violet-500 outline-none transition-all"
-              />
+              <div className="relative">
+                <input
+                  type={showPassword ? "text" : "password"}
+                  placeholder="••••••••"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  disabled={loading || lockoutActive}
+                  className="w-full px-4 py-2.5 pr-12 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-sm focus:ring-2 focus:ring-violet-500 outline-none transition-all disabled:opacity-50"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  disabled={loading || lockoutActive}
+                  className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-zinc-400 hover:text-zinc-650 dark:hover:text-zinc-200 cursor-pointer disabled:opacity-50"
+                >
+                  {showPassword ? "Hide" : "Show"}
+                </button>
+              </div>
             </div>
+
+            {/* Lockout Warning Alert */}
+            {lockoutActive && (
+              <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs font-semibold leading-relaxed">
+                ⚠️ Account temporarily locked out. Please retry in {lockoutSecs}s.
+              </div>
+            )}
 
             {/* Quick credentials hint */}
             <div className="text-[10px] text-zinc-400 font-medium bg-zinc-50 dark:bg-zinc-950/40 p-2.5 rounded-xl border border-zinc-200/50 dark:border-zinc-800/50">
@@ -129,7 +249,7 @@ export default function Login() {
 
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || lockoutActive}
               className="w-full py-3 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-white font-bold text-sm shadow shadow-violet-500/10 cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2"
             >
               {loading ? (
@@ -156,8 +276,8 @@ export default function Login() {
           {/* Google OAuth button */}
           <button
             onClick={handleGoogleLogin}
-            disabled={loading}
-            className="w-full py-2.5 rounded-xl border border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-900 text-zinc-700 dark:text-zinc-300 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+            disabled={loading || lockoutActive}
+            className="w-full py-2.5 rounded-xl border border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-900 text-zinc-700 dark:text-zinc-305 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
           >
             <svg className="w-4 h-4" viewBox="0 0 24 24">
               <path
@@ -192,6 +312,14 @@ export default function Login() {
       </main>
 
       <Footer />
+
+      {toast && (
+        <Toast
+          message={toast.message}
+          type={toast.type}
+          onClose={() => setToast(null)}
+        />
+      )}
     </div>
   );
 }

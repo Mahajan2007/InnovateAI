@@ -3,16 +3,27 @@ export interface UserProfile {
   email: string;
   displayName: string;
   photoURL?: string;
-  role: "student" | "developer" | "researcher" | "startup";
+  role: "student" | "developer" | "researcher" | "startup" | "admin";
   credits: number; // For tracking AI blueprint generation limits
   createdAt: unknown; // Firestore Timestamp
   updatedAt: unknown; // Firestore Timestamp
+  skills?: string[];
+  interests?: string[];
+  lastLogin?: unknown;
+  emailVerified?: boolean;
 }
 
 export interface Milestone {
   id: string;
   task: string;
   phase: string; // e.g. "Phase 1: Setup", "Phase 2: MVP"
+}
+
+export interface ReferenceResource {
+  title: string;
+  type: "Public Dataset" | "Government Open Data" | "Kaggle Dataset" | "API" | "GitHub Repository" | "Research Paper" | "Documentation";
+  link: string;
+  fitExplanation: string;
 }
 
 export interface ProblemBlueprint {
@@ -36,6 +47,7 @@ export interface ProblemBlueprint {
   savesCount: number;
   creatorId: string; // "ai-mentor" or specific user.id
   createdAt: unknown; // Firestore Timestamp
+  recommendations?: ReferenceResource[];
 }
 
 export interface SavedProblem {

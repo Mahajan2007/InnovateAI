@@ -8,15 +8,15 @@ import { sendPasswordResetEmail } from "firebase/auth";
 import { auth, isConfigValid } from "@/firebase/firebase";
 import { Sparkles, Brain } from "@/components/Icons";
 import { useRouter } from "next/navigation";
+import Toast from "@/components/Toast";
 
 export default function ForgotPassword() {
   const { user } = useAuth();
   const router = useRouter();
 
   const [email, setEmail] = useState("");
-  const [successMsg, setSuccessMsg] = useState("");
-  const [errorMsg, setErrorMsg] = useState("");
   const [loading, setLoading] = useState(false);
+  const [toast, setToast] = useState<{ message: string; type: "success" | "error" | "info" } | null>(null);
 
   // If already logged in, redirect to dashboard
   React.useEffect(() => {
@@ -28,19 +28,18 @@ export default function ForgotPassword() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!email) {
-      setErrorMsg("Please enter your email address.");
+      setToast({ message: "Please enter your email address.", type: "error" });
       return;
     }
 
     setLoading(true);
-    setErrorMsg("");
-    setSuccessMsg("");
+    setToast(null);
 
     try {
       if (!isConfigValid) {
         // Simulated Mock Password Reset Flow
         setTimeout(() => {
-          setSuccessMsg(`Mock Password Reset Link dispatched to: ${email}. Please check your imaginary inbox.`);
+          setToast({ message: `Mock Password Reset Link dispatched to: ${email}. Please check your inbox.`, type: "success" });
           setLoading(false);
         }, 1500);
         return;
@@ -48,12 +47,12 @@ export default function ForgotPassword() {
 
       // Real Firebase Password Reset Email
       await sendPasswordResetEmail(auth, email);
-      setSuccessMsg("A password recovery link has been dispatched to your email address.");
+      setToast({ message: "A password recovery link has been dispatched to your email address.", type: "success" });
       setLoading(false);
     } catch (err: unknown) {
       const error = err as { message?: string };
       console.error(error);
-      setErrorMsg(error.message || "Failed to transmit password reset email.");
+      setToast({ message: error.message || "Failed to transmit password reset email.", type: "error" });
       setLoading(false);
     }
   };
@@ -79,20 +78,6 @@ export default function ForgotPassword() {
               We will send you a secure link to reset your account password
             </p>
           </div>
-
-          {/* Success messages */}
-          {successMsg && (
-            <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-605 dark:text-emerald-400 text-xs font-semibold leading-relaxed">
-              ✔ {successMsg}
-            </div>
-          )}
-
-          {/* Error messages */}
-          {errorMsg && (
-            <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs font-semibold leading-relaxed animate-shake">
-              ⚠️ {errorMsg}
-            </div>
-          )}
 
           {/* Form */}
           <form onSubmit={handleSubmit} className="space-y-4">
@@ -141,6 +126,14 @@ export default function ForgotPassword() {
       </main>
 
       <Footer />
+
+      {toast && (
+        <Toast
+          message={toast.message}
+          type={toast.type}
+          onClose={() => setToast(null)}
+        />
+      )}
     </div>
   );
 }

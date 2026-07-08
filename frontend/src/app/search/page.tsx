@@ -149,7 +149,7 @@ export default function ProblemSearch() {
   // Redirect to login if unauthenticated
   useEffect(() => {
     if (!loading && !user) {
-      router.push("/login");
+      router.push(`/login?redirect=${encodeURIComponent(window.location.pathname)}`);
     }
   }, [user, loading, router]);
 

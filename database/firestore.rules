@@ -13,7 +13,10 @@ service cloud.firestore {
 
     // 1. Users Collection Rules
     match /users/{userId} {
-      allow read, write: if isOwner(userId);
+      allow read: if isAuthenticated();
+      allow create: if isOwner(userId) && request.resource.data.email == request.auth.token.email;
+      allow update: if isOwner(userId);
+      allow delete: if false; // Accounts cannot be deleted directly from client-side code
     }
 
     // 2. Categories Collection Rules
@@ -52,6 +55,22 @@ service cloud.firestore {
       allow read: if isAuthenticated() && resource.data.userId == request.auth.uid;
       allow create: if isAuthenticated() && request.resource.data.userId == request.auth.uid;
       allow delete: if isAuthenticated() && resource.data.userId == request.auth.uid;
+    }
+
+    // 6. Collaborative Subcollections (under problems)
+    match /problems/{problemId}/comments/{commentId} {
+      allow read: if true;
+      allow write: if isAuthenticated();
+    }
+
+    match /problems/{problemId}/tasks/{taskId} {
+      allow read: if true;
+      allow write: if isAuthenticated();
+    }
+
+    match /problems/{problemId}/collaborators/{collabId} {
+      allow read: if true;
+      allow write: if isAuthenticated();
     }
   }
 }

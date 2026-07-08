@@ -2,6 +2,7 @@
 
 import React from "react";
 import { Star } from "../Icons";
+import { ReferenceResource } from "@/types/db";
 
 export interface ProblemBlueprintMock {
   id: string;
@@ -16,6 +17,13 @@ export interface ProblemBlueprintMock {
   viewsCount: number;
   savesCount: number;
   createdAt: string;
+  innovationScore?: number;
+  expectedImpact?: string;
+  targetUsers?: string;
+  sdgPreference?: string;
+  researchGap?: string;
+  proposedSolution?: string;
+  recommendations?: ReferenceResource[];
 }
 
 interface ProblemCardProps {
